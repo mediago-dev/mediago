@@ -63,9 +63,10 @@ minimumReleaseAgeExclude:
 
 # Pin patched versions for dependencies with outstanding upstream ranges.
 overrides:
+  "cross-spawn@7": 7.1.2
   "follow-redirects@1": 1.16.2
   # These fixes require new majors; Electron tooling uses compatible APIs.
-  "glob@13": 14.0.5
+  "glob@13": 14.0.7
   "minimatch@9": 11.0.8
   "minimatch@10": 11.0.8
   "tinypool@2": 2.1.2

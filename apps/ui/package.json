@@ -35,7 +35,7 @@
     "react-hook-form": "7.86.0",
     "react-i18next": "^17.1.0",
     "react-resizable-panels": "^4.12.3",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.7",
     "swr": "^2.5.1",
     "tailwind-merge": "^3.7.0",
     "tailwindcss-animate": "^1.0.7",
