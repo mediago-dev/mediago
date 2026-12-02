@@ -10,7 +10,7 @@ import {
 } from "@mediago/common";
 import { i18n } from "../core/i18n";
 import { DownloaderServer } from "../services/downloader.server";
-import { app, nativeTheme } from "electron";
+import { app, autoUpdater, type Event, nativeTheme } from "electron";
 import isDev from "electron-is-dev";
 import { inject, injectable } from "inversify";
 import _ from "lodash";
@@ -27,6 +27,7 @@ import { resolveDownloadNotificationName } from "../utils/download-notification-
 @provide()
 export default class MainWindow extends Window {
   url = isDev ? "http://localhost:8500/" : `${defaultScheme}://index.html/`;
+  private isQuitting = false;
 
   constructor(
     @inject(ElectronLogger)
@@ -51,6 +52,9 @@ export default class MainWindow extends Window {
       },
     });
 
+    app.once("before-quit", this.markQuitting);
+    autoUpdater.once("before-quit-for-update", this.markQuitting);
+
     this.downloaderServer.on("download-success", this.onDownloadSuccess);
     this.downloaderServer.on("download-failed", this.onDownloadFailed);
     this.downloaderServer.on("download-start", this.onDownloadStart);
@@ -58,11 +62,21 @@ export default class MainWindow extends Window {
     this.downloaderServer.on("download-stop", this.onDownloadStop);
   }
 
-  closeMainWindow = () => {
-    const { closeMainWindow } = this.configCache.store;
-    if (closeMainWindow) {
+  private markQuitting = () => {
+    this.isQuitting = true;
+  };
+
+  private closeMainWindow = (event: Event) => {
+    if (this.isQuitting) return;
+
+    event.preventDefault();
+    if (this.configCache.get("closeMainWindow")) {
       app.quit();
+      return;
     }
+
+    this.window?.removeListener("ready-to-show", this.readyToShow);
+    this.window?.hide();
   };
 
   onDownloadProgress = async (tasks: DownloadProgress[]) => {

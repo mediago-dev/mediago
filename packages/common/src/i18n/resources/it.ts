@@ -223,7 +223,7 @@ export const it = {
   notifications: "Notifiche",
   close: "Chiudi",
   loading: "Caricamento",
-  startingMediaGo: "Avvio MediaGo…",
+  loadingInterface: "Caricamento dell'interfaccia…",
   pagination: "Paginazione",
   previousPage: "Pagina precedente",
   nextPage: "Pagina successiva",

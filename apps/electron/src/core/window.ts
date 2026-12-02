@@ -22,7 +22,9 @@ export default class Window {
     void window.loadURL(this.url);
 
     window.once("ready-to-show", this.readyToShow);
-    window.on("close", this.windowClose);
+    window.once("closed", () => {
+      this.window = null;
+    });
 
     return window;
   }
@@ -35,13 +37,6 @@ export default class Window {
     if (isDev && process.env.OPEN_DEVTOOLS === "true") {
       this.window.webContents.openDevTools();
     }
-  };
-
-  windowClose = () => {
-    if (!this.window) return;
-
-    // Destruction window
-    this.window = null;
   };
 
   send(channel: string, ...args: unknown[]) {

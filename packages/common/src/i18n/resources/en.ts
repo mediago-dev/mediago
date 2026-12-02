@@ -222,7 +222,7 @@ export const en = {
   notifications: "Notifications",
   close: "Close",
   loading: "Loading",
-  startingMediaGo: "Starting MediaGo…",
+  loadingInterface: "Loading the interface…",
   pagination: "Pagination",
   previousPage: "Previous page",
   nextPage: "Next page",
