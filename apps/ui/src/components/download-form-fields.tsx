@@ -1,6 +1,6 @@
 import { DownloadType } from "@mediago/common";
 import { ChevronDown } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useRef } from "react";
 import { Controller, type UseFormReturn, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { isWeb } from "@/environment";
-import { usePlatform } from "@/hooks/use-platform";
 import { downloadFormSelector, useConfigStore } from "@/store/config";
 import {
   SMART_DOWNLOAD_TYPE,
@@ -98,23 +97,43 @@ export function DownloadFormFields({
   videoFolders,
 }: DownloadFormFieldsProps) {
   const { t } = useTranslation();
-  const { app } = usePlatform();
+  const pasteRequest = useRef(0);
   const { setLastDownloadTypes, setLastIsBatch } = useConfigStore(
     useShallow(downloadFormSelector),
   );
   const isBatch = useWatch({ control: form.control, name: "batch" });
   const selectedType = useWatch({ control: form.control, name: "type" });
 
-  function pasteIfEmpty(event: MouseEvent<HTMLInputElement>) {
+  function cancelPendingPaste() {
+    pasteRequest.current++;
+  }
+
+  async function pasteIfEmpty(event: MouseEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    if (!event.isTrusted || input.value !== "" || !navigator.clipboard) return;
+
+    const request = ++pasteRequest.current;
+    const text = await navigator.clipboard.readText().catch(() => "");
     if (
-      !isWeb &&
-      !isEdit &&
-      event.isTrusted &&
-      event.currentTarget.value === ""
+      text &&
+      request === pasteRequest.current &&
+      document.hasFocus() &&
+      document.activeElement === input &&
+      input.value === ""
     ) {
-      void app.pasteIntoFocusedField();
+      // Insert in this turn to keep the focus check and Chromium's undoable edit together.
+      document.execCommand("insertText", false, text);
     }
   }
+
+  const pasteHandlers =
+    !isWeb && !isEdit
+      ? {
+          onDoubleClick: pasteIfEmpty,
+          onBlurCapture: cancelPendingPaste,
+          onInputCapture: cancelPendingPaste,
+        }
+      : undefined;
 
   return (
     <>
@@ -251,7 +270,7 @@ export function DownloadFormFields({
             id={`${formId}-url`}
             placeholder={t("pleaseEnterOnlineVideoUrlOrDragM3U8Here")}
             onContextMenu={onShowTextMenu}
-            onDoubleClick={pasteIfEmpty}
+            {...pasteHandlers}
             aria-invalid={Boolean(form.formState.errors.url)}
             aria-describedby={
               form.formState.errors.url ? `${formId}-url-error` : undefined
@@ -294,7 +313,7 @@ export function DownloadFormFields({
             id={`${formId}-name`}
             placeholder={t("pleaseEnterVideoName")}
             onContextMenu={onShowTextMenu}
-            onDoubleClick={pasteIfEmpty}
+            {...pasteHandlers}
             aria-invalid={Boolean(form.formState.errors.name)}
             aria-describedby={
               form.formState.errors.name ? `${formId}-name-error` : undefined

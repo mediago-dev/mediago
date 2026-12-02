@@ -9,7 +9,7 @@ import {
 import { handle } from "../core/decorators";
 import { DownloaderServer } from "../services/downloader.server";
 import { TYPES } from "../types/symbols";
-import { type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { type IpcMainEvent } from "electron";
 import { inject, injectable } from "inversify";
 import { exePath, workspace } from "../utils";
 import { resolveExtensionDir } from "../utils/binaryResolver";
@@ -37,19 +37,6 @@ export default class HomeController implements Controller {
     @inject(BrowserTabManagerService)
     private readonly tabs: BrowserTabManagerService,
   ) {}
-
-  @handle(IPC.app.pasteIntoFocusedField)
-  pasteIntoFocusedField({ sender, senderFrame }: IpcMainInvokeEvent): void {
-    // The same preload is also used by tabs displaying external websites.
-    if (
-      sender === this.mainWindow.window?.webContents &&
-      senderFrame === sender.mainFrame &&
-      senderFrame.url.startsWith(this.mainWindow.url) &&
-      sender.isFocused()
-    ) {
-      sender.paste();
-    }
-  }
 
   @handle(IPC.app.getEnvPath)
   async getEnvPath(): Promise<EnvPath> {

@@ -606,7 +606,6 @@ export interface PlatformApi {
     dismissOverlayDialog(): Promise<void>;
   };
   app: {
-    pasteIntoFocusedField(): Promise<void>;
     getEnvPath(): Promise<EnvPath>;
     getPathForFile(file: File): Promise<string>;
     /**
