@@ -1,6 +1,6 @@
 {
   "name": "mediago-community",
-  "version": "3.6.0-beta.1",
+  "version": "3.6.0-beta.2",
   "description": "A powerful and easy-to-use online video downloader",
   "main": "main/index.js",
   "type": "module",
