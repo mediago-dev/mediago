@@ -41,14 +41,18 @@
         const systemLanguage = (
           navigator.languages?.[0] || navigator.language
         ).toLowerCase();
-        const language =
-          preferredLanguage === "system"
-            ? systemLanguage.startsWith("zh")
-              ? "zh"
-              : systemLanguage.startsWith("it")
-                ? "it"
-                : "en"
-            : preferredLanguage;
+        let language = preferredLanguage;
+        if (!["zh", "zh-TW", "en", "it"].includes(language)) {
+          if (systemLanguage.startsWith("zh")) {
+            language =
+              systemLanguage.includes("hant") ||
+              /^zh-(tw|hk|mo)/.test(systemLanguage)
+                ? "zh-TW"
+                : "zh";
+          } else {
+            language = systemLanguage.startsWith("it") ? "it" : "en";
+          }
+        }
         root.lang = language;
         root.dataset.bootLanguage = language;
       })();
@@ -147,6 +151,7 @@
       }
 
       html[data-boot-language="zh"] .app-boot-copy-zh,
+      html[data-boot-language="zh-TW"] .app-boot-copy-zh-tw,
       html[data-boot-language="it"] .app-boot-copy-it,
       html[data-boot-language="en"] .app-boot-copy-en {
         display: inline;
@@ -209,9 +214,14 @@
           <strong>MEDIA</strong><span>GO</span>
         </div>
         <p class="app-boot-status">
-          <span class="app-boot-copy app-boot-copy-zh">正在启动 MediaGo…</span>
-          <span class="app-boot-copy app-boot-copy-en">Starting MediaGo…</span>
-          <span class="app-boot-copy app-boot-copy-it">Avvio di MediaGo…</span>
+          <span class="app-boot-copy app-boot-copy-zh">正在加载界面…</span>
+          <span class="app-boot-copy app-boot-copy-zh-tw">正在載入介面…</span>
+          <span class="app-boot-copy app-boot-copy-en"
+            >Loading the interface…</span
+          >
+          <span class="app-boot-copy app-boot-copy-it"
+            >Caricamento dell'interfaccia…</span
+          >
         </p>
         <div class="app-boot-progress" aria-hidden="true">
           <span class="app-boot-progress-indicator"></span>

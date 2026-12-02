@@ -4,7 +4,6 @@ import { i18n } from "./core/i18n";
 import { DownloaderServer } from "./services/downloader.server";
 import {
   app,
-  BrowserWindow,
   type Input,
   Menu,
   nativeImage,
@@ -149,12 +148,15 @@ export default class ElectronApp {
     // 1. Show the window immediately — must happen regardless of backend status
     await this.vendorInit();
 
-    app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        this.mainWindow.init();
-        this.bindMainWindowBrowserShortcuts();
-        this.browserTabs.reparentActiveView();
+    app.on("activate", (_event, hasVisibleWindows) => {
+      if (hasVisibleWindows) return;
+      if (this.mainWindow.window) {
+        this.mainWindow.showWindow();
+        return;
       }
+      this.mainWindow.init();
+      this.bindMainWindowBrowserShortcuts();
+      this.browserTabs.reparentActiveView();
     });
 
     try {

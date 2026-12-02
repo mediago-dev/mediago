@@ -217,7 +217,7 @@ export const zhTW = {
   notifications: "通知",
   close: "關閉",
   loading: "載入中",
-  startingMediaGo: "正在啟動 MediaGo…",
+  loadingInterface: "正在載入介面…",
   pagination: "分頁",
   previousPage: "上一頁",
   nextPage: "下一頁",

@@ -25,7 +25,7 @@ export function AppBootScreen() {
         <strong>MEDIA</strong>
         <span>GO</span>
       </div>
-      <p className="app-boot-status">{t("startingMediaGo")}</p>
+      <p className="app-boot-status">{t("loadingInterface")}</p>
       <div className="app-boot-progress" aria-hidden="true">
         <span className="app-boot-progress-indicator" />
       </div>
