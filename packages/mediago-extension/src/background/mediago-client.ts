@@ -10,7 +10,7 @@ import type {
   HLSPlaylistType,
   HLSVariantInfo,
 } from "@mediago/common";
-import { resolveLanguage } from "../i18n/language";
+import { resolveLanguage, type SupportedLanguage } from "../i18n/language";
 import { validateDownloadImportResponse } from "./mediago-response";
 
 /* --------------------------- helpers --------------------------- */
@@ -56,7 +56,7 @@ interface ImportResult {
 interface HttpConfig {
   serverUrl: string;
   apiKey?: string;
-  language: "en" | "zh" | "it";
+  language: SupportedLanguage;
 }
 
 function requestHeaders(config: HttpConfig, headers: HeadersInit): HeadersInit {
