@@ -20,6 +20,7 @@ import (
 	"caorushizi.cn/mediago/internal/core/parser"
 	"caorushizi.cn/mediago/internal/core/schema"
 	"caorushizi.cn/mediago/internal/logger"
+	"caorushizi.cn/mediago/internal/mediahttp"
 	"go.uber.org/zap"
 )
 
@@ -709,6 +710,7 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 	}
 
 	// build command-line arguments
+	p.Headers = mediahttp.ForwardableHeaders(p.Headers)
 	args := d.buildArgs(p, schema)
 	switch p.Type {
 	case TypeM3U8:
