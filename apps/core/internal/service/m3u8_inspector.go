@@ -40,15 +40,6 @@ var (
 	errInspectionTooLarge   = errors.New("playlist exceeds inspection size limit")
 )
 
-var ignoredInspectHeaders = map[string]struct{}{
-	"accept-encoding":   {},
-	"connection":        {},
-	"content-length":    {},
-	"host":              {},
-	"proxy-connection":  {},
-	"transfer-encoding": {},
-}
-
 // M3U8InspectorConfig provides current proxy settings without coupling the
 // inspector to the generic application config implementation.
 type M3U8InspectorConfig interface {
@@ -281,15 +272,8 @@ func inspectionErrorCode(err error) string {
 }
 
 func applyInspectHeaders(req *http.Request, headers []string) {
-	for _, header := range headers {
-		name, value, found := strings.Cut(header, ":")
-		name = strings.TrimSpace(name)
-		if !found || name == "" {
-			continue
-		}
-		if _, ignored := ignoredInspectHeaders[strings.ToLower(name)]; ignored {
-			continue
-		}
+	for _, header := range mediahttp.ForwardableHeaders(headers) {
+		name, value, _ := strings.Cut(header, ":")
 		req.Header.Set(name, strings.TrimSpace(value))
 	}
 }

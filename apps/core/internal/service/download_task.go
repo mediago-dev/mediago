@@ -734,7 +734,8 @@ func mergeDownloadHeaders(stored, runtime []string) []string {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSpace(name))
-		if index, exists := positions[key]; exists {
+		// Preserve every Connection field so the downloader can remove all fields it names.
+		if index, exists := positions[key]; exists && key != "connection" {
 			merged[index] = header
 			continue
 		}
