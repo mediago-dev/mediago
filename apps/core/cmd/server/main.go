@@ -12,6 +12,7 @@ import (
 	"caorushizi.cn/mediago/internal/api"
 	"caorushizi.cn/mediago/internal/api/handler"
 	"caorushizi.cn/mediago/internal/app"
+	"caorushizi.cn/mediago/internal/core"
 	"caorushizi.cn/mediago/internal/logger"
 	"caorushizi.cn/mediago/internal/mcpserver"
 	"github.com/gin-gonic/gin"
@@ -45,6 +46,9 @@ import (
 // @tag.description Real-time event streaming endpoints
 
 func main() {
+	if code, handled := core.RunM3U8FFmpeg(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

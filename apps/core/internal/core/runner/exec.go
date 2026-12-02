@@ -8,6 +8,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -44,16 +48,29 @@ func (r *ExecRunner) RunWithOptions(ctx context.Context, binPath string, args []
 	if options.Environment != nil {
 		cmd.Env = options.Environment
 	}
+	if options.OutputLines && runtime.GOOS != "windows" {
+		// The HLS downloader renders progress even on a pipe. Give its
+		// renderer a usable terminal size on headless Unix hosts.
+		env := cmd.Environ()
+		hasTerminal := slices.ContainsFunc(env, func(entry string) bool {
+			term, ok := strings.CutPrefix(entry, "TERM=")
+			return ok && term != "" && term != "dumb"
+		})
+		if !hasTerminal {
+			cmd.Env = append(env, "TERM=xterm-256color", "COLUMNS=80", "LINES=24")
+		}
+	}
 
-	// obtain stdout and stderr pipes
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
+	// Cmd.Wait drains both streams before the writers below are closed. A
+	// concurrent Wait on StdoutPipe/StderrPipe can discard their final lines.
+	stdout, stdoutWriter := io.Pipe()
+	stderr, stderrWriter := io.Pipe()
+	defer stdout.Close()
+	defer stderr.Close()
+	defer stdoutWriter.Close()
+	defer stderrWriter.Close()
+	cmd.Stdout, cmd.Stderr = stdoutWriter, stderrWriter
+	cmd.WaitDelay = time.Second
 
 	// start the process
 	if err := cmd.Start(); err != nil {
@@ -61,12 +78,21 @@ func (r *ExecRunner) RunWithOptions(ctx context.Context, binPath string, args []
 	}
 
 	// read pipe lines and normalize to UTF-8
+	var outputMu sync.Mutex
 	readPipe := func(scanner *bufio.Scanner) {
+		if options.OutputLines {
+			scanner.Split(splitTerminalLine)
+		}
 		for scanner.Scan() {
 			b := scanner.Bytes()
+			if options.OutputLines && len(b) == 0 {
+				continue
+			}
 			line := decodeToUTF8(b)
 			if onStdLine != nil {
+				outputMu.Lock()
 				onStdLine(line)
+				outputMu.Unlock()
 			}
 		}
 	}
@@ -79,17 +105,22 @@ func (r *ExecRunner) RunWithOptions(ctx context.Context, binPath string, args []
 
 	go func() {
 		readPipe(stdoutScanner)
+		stdout.Close()
 		done <- struct{}{}
 	}()
 
 	go func() {
 		readPipe(stderrScanner)
+		stderr.Close()
 		done <- struct{}{}
 	}()
 
 	cmdDone := make(chan error, 1)
 	go func() {
-		cmdDone <- cmd.Wait()
+		err := cmd.Wait()
+		stdoutWriter.Close()
+		stderrWriter.Close()
+		cmdDone <- err
 	}()
 
 	waitForReaders := func() {

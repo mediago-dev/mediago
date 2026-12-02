@@ -49,7 +49,7 @@ func (r *PTYRunner) runWithPTY(ctx context.Context, binPath string, args []strin
 	// read output (ConPty itself implements io.Reader)
 	readDone := make(chan error, 1)
 	go func() {
-		readDone <- r.readPTYOutput(cpty, onStdLine)
+		readDone <- r.readPTYOutput(cpty, onStdLine, options.OutputLines)
 	}()
 
 	// create a separate context for Wait to avoid interfering with the main process

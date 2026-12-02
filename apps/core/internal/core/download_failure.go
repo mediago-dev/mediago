@@ -20,6 +20,8 @@ func DescribeDownloadFailure(err error) DownloadFailure {
 	var dependency *DependencyError
 	var network net.Error
 	switch {
+	case errors.Is(err, ErrFFmpegMerge):
+		return DownloadFailure{"ffmpeg_merge_failed", "FFmpeg could not merge the downloaded streams. See the task log for details.", false}
 	case errors.Is(err, ErrResultPersistence):
 		return DownloadFailure{"result_persistence_failed", "The media was downloaded but its result could not be saved; inspect MediaGo before retrying.", false}
 	case errors.As(err, &dependency):
@@ -38,6 +40,8 @@ func DescribeDownloadFailure(err error) DownloadFailure {
 // DownloadFailureFromCode restores only known, sanitized diagnostics from disk.
 func DownloadFailureFromCode(code string) DownloadFailure {
 	switch code {
+	case "ffmpeg_merge_failed":
+		return DescribeDownloadFailure(ErrFFmpegMerge)
 	case "result_persistence_failed":
 		return DescribeDownloadFailure(ErrResultPersistence)
 	case "dependency_missing":
