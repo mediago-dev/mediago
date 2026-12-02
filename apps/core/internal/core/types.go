@@ -236,6 +236,7 @@ type Runner interface {
 // Runner contract used by lightweight integrations and tests.
 type RunnerOptions struct {
 	Environment          []string
+	OutputLines          bool // deliver complete log lines, including CR-delimited progress updates
 	ShouldGracefullyStop func() bool
 	GracePeriod          time.Duration
 }

@@ -95,7 +95,7 @@ func (d *DownloaderSvc) Config() interface{} {
 }
 
 // buildArgs builds command-line arguments from a Schema
-func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema) []string {
+func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath string) []string {
 	var out []string
 
 	// pushKV is a helper that expands key-value pairs into the argument list
@@ -180,12 +180,8 @@ func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema) []string {
 			}
 
 		case "ffmpegBinaryPath":
-			if m3u8Binary := d.binMap[TypeM3U8]; m3u8Binary != "" {
-				ffmpegName := FFmpegBinaryName
-				if strings.EqualFold(filepath.Ext(m3u8Binary), ".exe") {
-					ffmpegName += ".exe"
-				}
-				pushKV(spec.ArgsName, filepath.Join(filepath.Dir(m3u8Binary), ffmpegName))
+			if ffmpegPath != "" {
+				pushKV(spec.ArgsName, ffmpegPath)
 			}
 
 		case "__common__":
@@ -711,7 +707,24 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 
 	// build command-line arguments
 	p.Headers = mediahttp.ForwardableHeaders(p.Headers)
-	args := d.buildArgs(p, schema)
+	configurable, canConfigure := d.runner.(ConfigurableRunner)
+	environment := DownloadProxyEnvironment(proxy)
+	var ffmpegPath, mergeDir string
+	if m3u8Binary := d.binMap[TypeM3U8]; m3u8Binary != "" && len(schema.Args["ffmpegBinaryPath"].ArgsName) > 0 {
+		ffmpegName := FFmpegBinaryName
+		if strings.EqualFold(filepath.Ext(m3u8Binary), ".exe") {
+			ffmpegName += ".exe"
+		}
+		ffmpegPath = filepath.Join(filepath.Dir(m3u8Binary), ffmpegName)
+		if p.Type == TypeM3U8 && canConfigure {
+			ffmpegPath, mergeDir, environment, err = monitorM3U8Merge(ffmpegPath, environment)
+			if err != nil {
+				return DownloadResult{}, fmt.Errorf("prepare FFmpeg merge diagnostics: %w", err)
+			}
+			defer os.RemoveAll(mergeDir)
+		}
+	}
+	args := d.buildArgs(p, schema, ffmpegPath)
 	switch p.Type {
 	case TypeM3U8:
 		args = append(args, "--use-system-proxy", "false")
@@ -748,6 +761,14 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 
 	// process console output line by line
 	onLine := func(line string) {
+		// The native downloader prints Done even on merge failure. The queue
+		// emits the completion message after validating and saving the result.
+		if p.Type == TypeM3U8 {
+			line = withoutM3U8Done(line)
+			if line == "" {
+				return
+			}
+		}
 		if output := outputPathFromLine(line); output != "" {
 			reportedOutputMu.Lock()
 			reportedOutput = output
@@ -814,9 +835,10 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 	logger.Info("Executing download command",
 		zap.String("id", string(p.ID)),
 		zap.String("binary", bin))
-	if configurable, ok := d.runner.(ConfigurableRunner); ok {
+	if canConfigure {
 		err = configurable.RunWithOptions(ctx, bin, args, onLine, RunnerOptions{
-			Environment:          DownloadProxyEnvironment(proxy),
+			Environment:          environment,
+			OutputLines:          p.Type == TypeM3U8,
 			ShouldGracefullyStop: liveDetected.Load,
 			GracePeriod:          8 * time.Second,
 		})
@@ -826,6 +848,12 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 
 	// clean up progress records
 	d.tracker.Remove(parser.TaskID(p.ID))
+
+	if mergeDir != "" && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		if mergeErr := m3u8MergeResult(mergeDir); mergeErr != nil {
+			err = mergeErr
+		}
+	}
 
 	collectResult := func(recoverLiveSegments bool) (DownloadResult, error) {
 		if err := verifyDownloadDirectory(outputRoot); err != nil {

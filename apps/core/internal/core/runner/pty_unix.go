@@ -42,7 +42,7 @@ func (r *PTYRunner) runWithPTY(ctx context.Context, binPath string, args []strin
 	// read output
 	done := make(chan error, 1)
 	go func() {
-		done <- r.readPTYOutput(ptmx, onStdLine)
+		done <- r.readPTYOutput(ptmx, onStdLine, options.OutputLines)
 	}()
 
 	// wait for the process to complete
@@ -75,6 +75,15 @@ func (r *PTYRunner) runWithPTY(ctx context.Context, binPath string, args []strin
 		<-done
 		return ctx.Err()
 	case err := <-cmdDone:
+		if options.OutputLines {
+			// Let the reader drain final FFmpeg diagnostics before closing the
+			// master. Bound the wait if another process still holds the slave.
+			select {
+			case <-done:
+				return err
+			case <-time.After(time.Second):
+			}
+		}
 		_ = ptmx.Close()
 		<-done
 		return err
