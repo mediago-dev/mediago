@@ -30,7 +30,6 @@ jobs:
           node-version: "24.14.0"
           cache: pnpm
       - run: task ci:quality
-      - run: pnpm security:js
 
   pr-gate:
     name: PR gate

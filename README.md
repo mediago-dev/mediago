@@ -251,11 +251,8 @@ task check
 
 ### Security checks
 
-Run `pnpm security:js` for the complete workspace dependency audit and
-`pnpm security:go` with official `govulncheck` v1.9.0 on PATH for affected Go
-function calls. GitHub runs these checks, CodeQL, and container dependency scans
-on pull requests and daily. Container scans cover OS and identifiable embedded
-packages; absence of findings does not validate every bundled native library.
+CodeQL runs on pull requests, pushes to `master`, and daily. You can also start
+the CodeQL workflow manually in GitHub Actions.
 
 The UI development server binds to `127.0.0.1` by default. For intentional LAN
 testing, set `MEDIAGO_DEV_HOST=0.0.0.0` in `.env.development.local`.
