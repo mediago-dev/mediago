@@ -42,6 +42,7 @@ export const webPlatformStubs: PlatformApi = {
     dismissOverlayDialog: noop,
   },
   app: {
+    pasteIntoFocusedField: noop,
     getEnvPath: async () => ({
       binPath: "",
       dbPath: "",

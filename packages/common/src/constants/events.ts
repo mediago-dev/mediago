@@ -26,6 +26,7 @@ export const IPC = {
     dismissOverlayDialog: "browser.dismissOverlayDialog",
   },
   app: {
+    pasteIntoFocusedField: "app.pasteIntoFocusedField",
     getEnvPath: "app.getEnvPath",
     getExtensionDir: "app.getExtensionDir",
     getPreferredSystemLanguage: "app.getPreferredSystemLanguage",

@@ -112,6 +112,9 @@ const electronApi: PlatformApi = {
     },
   },
   app: {
+    pasteIntoFocusedField(): Promise<void> {
+      return ipcRenderer.invoke(IPC.app.pasteIntoFocusedField);
+    },
     getEnvPath(): Promise<EnvPath> {
       return ipcRenderer.invoke(IPC.app.getEnvPath);
     },
