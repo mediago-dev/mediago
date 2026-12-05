@@ -202,8 +202,8 @@ importers:
         specifier: ^26.5.11
         version: 26.5.11(typescript@7.0.2)
       lucide-react:
-        specifier: ^1.62.0
-        version: 1.62.0(@types/react@19.2.18)(react@19.2.8)
+        specifier: ^1.85.0
+        version: 1.85.0(@types/react@19.2.18)(react@19.2.8)
       react:
         specifier: ^19.2.8
         version: 19.2.8
@@ -302,8 +302,8 @@ importers:
         specifier: ^1.10.0
         version: 1.10.0
       lucide-react:
-        specifier: ^1.62.0
-        version: 1.62.0(@types/react@19.2.18)(react@19.2.8)
+        specifier: ^1.85.0
+        version: 1.85.0(@types/react@19.2.18)(react@19.2.8)
       match-sorter:
         specifier: ^8.3.0
         version: 8.3.0
@@ -532,8 +532,8 @@ importers:
         specifier: ^26.5.11
         version: 26.5.11(typescript@7.0.2)
       lucide-react:
-        specifier: ^1.62.0
-        version: 1.62.0(@types/react@19.2.18)(react@19.2.8)
+        specifier: ^1.85.0
+        version: 1.85.0(@types/react@19.2.18)(react@19.2.8)
       react:
         specifier: ^19.2.8
         version: 19.2.8
@@ -731,11 +731,6 @@ packages:
 
   '@electron/osx-sign@2.7.0':
     resolution: {integrity: sha512-9DGhNqKMl6ibkhUoXbN7OHX2gZznfY10L3ZwG0u6r667Kfb6kec4JEfFTXftoqzmOfZ+OzwDbr4p/nKBMHnz0g==}
-    engines: {node: '>=22.12.0'}
-    hasBin: true
-
-  '@electron/rebuild@4.2.0':
-    resolution: {integrity: sha512-RKL/O+jGoXJMxrx/5771y1n0xTKmFuOYGO3gMmwypBM6rsH0kou0mswwdXA2JrhIkE4xyC7v9vGk0n6NPzgOxQ==}
     engines: {node: '>=22.12.0'}
     hasBin: true
 
@@ -4205,8 +4200,8 @@ packages:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
 
-  lucide-react@1.62.0:
-    resolution: {integrity: sha512-2i8QZZhkgYMA3oJvKYpCltHh54VnT/3rIPkDLHbzr3IJQBaCz8+7j7V2k2rczYd2aCqcBaMmNlWQ2KKeDfcxmw==}
+  lucide-react@1.85.0:
+    resolution: {integrity: sha512-LKMsNNmDCJnnx/sPm5A4HrOXN/x/+nxfxwaud7s2Z7RX7mukpJyyySCH10bO0PIDQvQofMOIoBzd6q7CxMxGiQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -5611,17 +5606,6 @@ snapshots:
       isbinaryfile: 4.0.10
       plist: 3.1.0
       semver: 7.8.5
-    transitivePeerDependencies:
-      - supports-color
-
-  '@electron/rebuild@4.2.0(supports-color@10.2.2)':
-    dependencies:
-      '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
-      node-abi: 4.28.0
-      node-api-version: 0.2.1
-      node-gyp: 12.4.0
-      read-binary-file-arch: 1.0.6(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -7195,7 +7179,7 @@ snapshots:
       '@electron/get': 3.1.0(supports-color@10.2.2)
       '@electron/notarize': 2.5.0(supports-color@10.2.2)
       '@electron/osx-sign': 1.3.3(supports-color@10.2.2)
-      '@electron/rebuild': 4.2.0(supports-color@10.2.2)
+      '@electron/rebuild': 4.2.1(supports-color@10.2.2)
       '@electron/universal': 2.0.3(supports-color@10.2.2)
       '@malept/flatpak-bundler': 0.4.0(supports-color@10.2.2)
       '@noble/hashes': 2.3.0
@@ -8550,7 +8534,7 @@ snapshots:
     dependencies:
       yallist: 4.0.0
 
-  lucide-react@1.62.0(@types/react@19.2.18)(react@19.2.8):
+  lucide-react@1.85.0(@types/react@19.2.18)(react@19.2.8):
     dependencies:
       react: 19.2.8
     optionalDependencies:
