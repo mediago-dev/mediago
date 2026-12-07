@@ -1,4 +1,26 @@
 export const zhTW = {
+  downloadModulesTitle: "下載模組",
+  moduleChecking: "檢查中",
+  moduleUpToDate: "已是最新",
+  moduleRateLimited: "GitHub 已限制請求，請稍後再試。",
+  moduleRateLimitedUntil: "GitHub 已限制請求，{{time}} 後可再試。",
+  douyinSessionRequired:
+    "請在瀏覽器中重新開啟這則抖音作品，再從作品頁開始下載。",
+  douyinDetailsUnavailable:
+    "已帶上瀏覽器工作階段，抖音仍未傳回作品詳情。可在下載記錄中查看網站回應。",
+  moduleBundled: "內建版本",
+  moduleManual: "手動安裝",
+  moduleRestore: "還原內建版",
+  moduleVersionUnavailable: "無法讀取版本",
+  moduleReadOnly: "目前的執行端僅支援檢視模組版本。",
+  modulePlatformUnavailable: "上游尚未提供適用於目前平台的下載套件。",
+  moduleMediaGoEngine: "MediaGo 下載引擎",
+  moduleUpdateComplete: "更新完成",
+  moduleUpdatePartial: "部分更新已完成。請重新檢查更新後再試。",
+  moduleUpdateFailed: "更新失敗。請重新檢查更新後再試。",
+  moduleDependencyCheckOnUpdate: "此版本的伺服器會在安裝更新時檢查相依元件。",
+  moduleServerUpgrade: "請升級 MediaGo 伺服器以使用下載模組更新。",
+  moduleInstallVersion: "更新至 {{version}}",
   downloadTarget: "下載位置",
   downloadOnThisDevice: "本機",
   addToDockerList: "加入 Docker 列表",
@@ -191,7 +213,8 @@ export const zhTW = {
   invalidCount: "{{count}} 條無效",
   batchEmptyHint: "輸入批次連結後會在這裡顯示解析結果",
   singleDownload: "單個下載",
-  batchListHelp: "每行一個連結，可在連結後填寫影片名稱和資料夾名稱。",
+  batchListHelp:
+    "每行貼上一個連結或一段分享文字。連結後可填寫影片名稱和資料夾名稱。",
   additionalHeadersHelp:
     "每行填寫一個 Header，例如 Origin: https://example.com",
   videoLink: "影片連結",
@@ -202,7 +225,7 @@ export const zhTW = {
   additionalHeaders: "附加標頭",
   pleaseEnterOnlineVideoUrl: "請輸入線上網路影片URL",
   pleaseEnterCorrectVideoLink: "請輸入正確的影片連結",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "請輸入線上網路影片URL",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "貼上影片連結或含連結的分享文字",
   videoLikeDescription:
     "請輸入影片連結， 確保一行一個\n格式: 影片源 影片名稱(可選) 資料夾名稱(可選) 例如：\nhttp://example.com/xxx.m3u8 電影1 資料夾1\nhttp://example.com/xxx.m3u8 電影2 資料夾2\nhttp://example.com/xxx.m3u8",
   additionalHeadersDescription:
@@ -542,6 +565,8 @@ Agent 必須能夠存取此 URL。localhost 或 127.0.0.1 位址僅在 Agent 與
   creatingDownloadTasks: "正在建立…",
   confirmDownloadSources: "確認並建立",
   streamDiscoveryNoSources: "沒有發現可下載資源",
+  batchLinksWithoutSources:
+    "有 {{count}} 條連結未找到可下載資源，已保留在表單中。",
   streamDiscoveryOpenSourceExtractHint:
     "可以在素材擷取頁中開啟這個網址，登入或完成頁面互動後再選擇資源。",
   streamDiscoveryWebUnavailableHint:

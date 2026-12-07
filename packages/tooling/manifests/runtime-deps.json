@@ -103,7 +103,7 @@
   },
   "yt-dlp": {
     "repo": "yt-dlp/yt-dlp",
-    "version": "2026.08.19",
+    "version": "2026.12.06",
     "assets": {
       "darwin-x64": "yt-dlp_macos",
       "darwin-arm64": "yt-dlp_macos",
@@ -113,12 +113,12 @@
       "win32-arm64": "yt-dlp_arm64.exe"
     },
     "sha256": {
-      "darwin-x64": "0f192b7ec147ab6288885d6351d9ab67367640029b4377576ef46dd79cf7b202",
-      "darwin-arm64": "0f192b7ec147ab6288885d6351d9ab67367640029b4377576ef46dd79cf7b202",
-      "linux-x64": "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a",
-      "linux-arm64": "b16e4dab368a816cd05d477d698a605a6ae87ccee1c8ffd38fa21d7254141fcc",
-      "win32-x64": "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a",
-      "win32-arm64": "05b438997bafc3affdfda9d041353c9d73e04dc842207254b655b0887c4445b0"
+      "darwin-x64": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+      "darwin-arm64": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+      "linux-x64": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046",
+      "linux-arm64": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31",
+      "win32-x64": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
+      "win32-arm64": "c573b573e0a12d6889ab9c39a96377026cfb31b50503499f9793cca69c0f6c82"
     },
     "binaryName": {
       "default": "yt-dlp",

@@ -57,6 +57,9 @@ export const IPC = {
     openLogDirectory: "update.openLogDirectory",
     getDiagnosticInfo: "update.getDiagnosticInfo",
   },
+  downloadModules: {
+    request: "downloadModules.request",
+  },
 } as const;
 
 // ============================================================

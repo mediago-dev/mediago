@@ -1,4 +1,26 @@
 export const zh = {
+  downloadModulesTitle: "下载模块",
+  moduleChecking: "检查中",
+  moduleUpToDate: "已是最新",
+  moduleRateLimited: "GitHub 请求已限流，请稍后重试。",
+  moduleRateLimitedUntil: "GitHub 请求已限流，{{time}} 后可重试。",
+  douyinSessionRequired:
+    "请在浏览器中重新打开这条抖音作品，再从作品页发起下载。",
+  douyinDetailsUnavailable:
+    "已携带浏览器会话，抖音仍未返回作品详情。可在下载日志中查看站点响应。",
+  moduleBundled: "内置版本",
+  moduleManual: "手动安装",
+  moduleRestore: "恢复内置版",
+  moduleVersionUnavailable: "版本无法读取",
+  moduleReadOnly: "当前执行端仅支持查看模块版本。",
+  modulePlatformUnavailable: "上游尚未提供适用于当前平台的下载包。",
+  moduleMediaGoEngine: "MediaGo 下载引擎",
+  moduleUpdateComplete: "更新完成",
+  moduleUpdatePartial: "部分更新已完成。请重新检查更新后重试。",
+  moduleUpdateFailed: "更新失败。请重新检查更新后重试。",
+  moduleDependencyCheckOnUpdate: "此版本的服务端会在安装更新时检查运行依赖。",
+  moduleServerUpgrade: "请升级 MediaGo 服务端以使用下载模块更新。",
+  moduleInstallVersion: "更新至 {{version}}",
   downloadTarget: "下载位置",
   downloadOnThisDevice: "本机",
   addToDockerList: "加入 Docker 列表",
@@ -191,7 +213,8 @@ export const zh = {
   invalidCount: "{{count}} 条无效",
   batchEmptyHint: "输入批量链接后会在这里显示解析结果",
   singleDownload: "单个下载",
-  batchListHelp: "每行一个链接，可在链接后填写视频名称和文件夹名称。",
+  batchListHelp:
+    "每行粘贴一个链接或一段分享文案。链接后可填写视频名称和文件夹名称。",
   additionalHeadersHelp:
     "每行填写一个 Header，例如 Origin: https://example.com",
   videoLink: "视频链接",
@@ -202,7 +225,7 @@ export const zh = {
   additionalHeaders: "附加标头",
   pleaseEnterOnlineVideoUrl: "请输入在线网络视频URL",
   pleaseEnterCorrectVideoLink: "请输入正确的视频链接",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "请输入在线网络视频URL",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "粘贴视频链接或含链接的分享文案",
   videoLikeDescription:
     "请输入视频链接， 确保一行一个\n格式: 视频源 视频名称(可选) 文件夹名称(可选) 例如：\nhttp://example.com/xxx.m3u8 电影1 文件夹1\nhttp://example.com/xxx.m3u8 电影2 文件夹2\nhttp://example.com/xxx.m3u8",
   additionalHeadersDescription:
@@ -542,6 +565,8 @@ Agent 必须能够访问此 URL。localhost 或 127.0.0.1 地址仅在 Agent 与
   creatingDownloadTasks: "正在创建…",
   confirmDownloadSources: "确认并创建",
   streamDiscoveryNoSources: "没有发现可下载资源",
+  batchLinksWithoutSources:
+    "有 {{count}} 条链接未找到可下载资源，已保留在表单中。",
   streamDiscoveryOpenSourceExtractHint:
     "可以在素材提取页中打开这个网址，登录或完成页面交互后再选择资源。",
   streamDiscoveryWebUnavailableHint:

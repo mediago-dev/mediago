@@ -274,7 +274,11 @@ export interface TaskEventPayload {
 export interface TaskFailedEventPayload {
   id: string;
   error: string;
-  errorCode?: "dependency_missing" | "download_failed";
+  errorCode?:
+    | "dependency_missing"
+    | "download_failed"
+    | "douyin_session_required"
+    | "douyin_details_unavailable";
   dependency?: string;
 }
 

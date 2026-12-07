@@ -5,7 +5,11 @@ const REVALIDATION_FAILURE_WARNING = "Download task revalidation failed";
 
 export interface DownloadFailureCollaborators {
   translate: (
-    key: "dependencyMissing" | "unknownError",
+    key:
+      | "dependencyMissing"
+      | "unknownError"
+      | "douyinSessionRequired"
+      | "douyinDetailsUnavailable",
     options?: { dependency: string },
   ) => string;
   notify: (message: string) => void;
@@ -19,12 +23,16 @@ export function handleDownloadFailure(
 ): void {
   const { translate, notify, protocolWarning, revalidate } = collaborators;
   const { dependency, error, errorCode } = event.data;
-  const message =
-    errorCode === "dependency_missing" && dependency
-      ? translate("dependencyMissing", { dependency })
-      : error.trim().length > 0
-        ? error
-        : translate("unknownError");
+  let message = error;
+  if (errorCode === "dependency_missing" && dependency) {
+    message = translate("dependencyMissing", { dependency });
+  } else if (errorCode === "douyin_session_required") {
+    message = translate("douyinSessionRequired");
+  } else if (errorCode === "douyin_details_unavailable") {
+    message = translate("douyinDetailsUnavailable");
+  } else if (!message.trim()) {
+    message = translate("unknownError");
+  }
 
   try {
     notify(message);

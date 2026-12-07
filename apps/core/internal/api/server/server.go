@@ -15,6 +15,7 @@ import (
 	"caorushizi.cn/mediago/internal/discovery"
 	dockerproxy "caorushizi.cn/mediago/internal/docker"
 	"caorushizi.cn/mediago/internal/i18n"
+	"caorushizi.cn/mediago/internal/modules"
 	"caorushizi.cn/mediago/internal/service"
 	"caorushizi.cn/mediago/internal/tasklog"
 	"caorushizi.cn/mediago/internal/video"
@@ -39,6 +40,8 @@ type Server struct {
 	discoveryBridgeHandler *handler.DiscoveryBridgeHandler
 	discoveryHandler       *handler.DiscoveryHandler
 	dockerHandler          *handler.DockerHandler
+	moduleHandler          *handler.ModuleHandler
+	webModuleUpdates       bool
 	discoveryService       *discovery.Service
 	discoveryBroker        *discovery.Broker
 
@@ -60,6 +63,7 @@ type Options struct {
 	OnAuthSetupComplete func()
 	EnableAuth          bool
 	FFmpegBin           string
+	Modules             *modules.Manager
 	VideoRoot           string
 	EnvPaths            handler.EnvPaths
 	ElectronBridgeToken string
@@ -127,6 +131,13 @@ func New(queue *core.TaskQueue, logs *tasklog.Manager, database *db.Database, co
 		discoveryBroker:        discoveryBroker,
 	}
 
+	ffmpegPath := func() string { return opt.FFmpegBin }
+	if opt.Modules != nil {
+		srv.moduleHandler = handler.NewModuleHandler(opt.Modules)
+		srv.webModuleUpdates = opt.EnableAuth && opt.ElectronBridgeToken == ""
+		ffmpegPath = func() string { return opt.Modules.Path(core.FFmpegBinaryName) }
+	}
+
 	// Initialize persistence-related components when a database is provided
 	if database != nil {
 		videoRepo := repo.NewVideoRepository(database)
@@ -135,7 +146,7 @@ func New(queue *core.TaskQueue, logs *tasklog.Manager, database *db.Database, co
 
 		downloadSvc := service.NewDownloadTaskService(videoRepo, queue, logs)
 		favoriteSvc := service.NewFavoriteService(favoriteRepo)
-		converter := service.NewConverter(opt.FFmpegBin)
+		converter := service.NewConverter(ffmpegPath)
 		conversionSvc := service.NewConversionService(conversionRepo, converter, hub)
 
 		srv.downloadHandler = handler.NewDownloadHandler(downloadSvc, confStore, hub)

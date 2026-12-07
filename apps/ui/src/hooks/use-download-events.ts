@@ -14,7 +14,10 @@ import { toast } from "@/components/ui/toast";
 import { useSWRConfig } from "swr";
 import { onDownloadEvent } from "@/api/events";
 import { useDownloadStore } from "@/store/download";
-import { handleDownloadFailure } from "./download-failure-handler";
+import {
+  handleDownloadFailure,
+  type DownloadFailureCollaborators,
+} from "./download-failure-handler";
 
 const DOWNLOAD_EVENT_SIDE_EFFECT_WARNING = "Download event side effect failed";
 
@@ -25,10 +28,7 @@ export type DownloadEventSubscriber = (
 ) => () => void;
 
 export interface DownloadEventCollaborators {
-  translate: (
-    key: "dependencyMissing" | "unknownError",
-    options?: { dependency: string },
-  ) => string;
+  translate: DownloadFailureCollaborators["translate"];
   notify: (message: string) => void;
   revalidateTasks: () => unknown;
   updateProgress: (progress: DownloadProgress[]) => unknown;

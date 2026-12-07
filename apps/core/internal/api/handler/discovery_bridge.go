@@ -125,6 +125,14 @@ func (h *DiscoveryBridgeHandler) Fail(c *gin.Context) {
 	writeBridgeSuccess(c, job)
 }
 
+func (h *DiscoveryBridgeHandler) RequireAuthorization(c *gin.Context) {
+	if !h.authorize(c) {
+		c.Abort()
+		return
+	}
+	c.Next()
+}
+
 func (h *DiscoveryBridgeHandler) authorize(c *gin.Context) bool {
 	if c.GetHeader("Origin") != "" {
 		writeBridgeError(c, http.StatusForbidden, "discovery_bridge_origin_forbidden", "browser origins are not allowed")

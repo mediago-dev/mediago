@@ -1,4 +1,9 @@
 import type { Conversion, Favorite, Video } from "./entities";
+import type {
+  DownloadModuleRequest,
+  DownloadModuleStatus,
+} from "./download-modules";
+export * from "./download-modules";
 
 export type Controller = Record<string | symbol, any>;
 
@@ -226,7 +231,11 @@ export interface DownloadSuccessEvent extends DownloadEvent<DownloadTask> {
 export interface DownloadFailedData {
   id: number;
   error: string;
-  errorCode?: "dependency_missing" | "download_failed";
+  errorCode?:
+    | "dependency_missing"
+    | "download_failed"
+    | "douyin_session_required"
+    | "douyin_details_unavailable";
   dependency?: string;
 }
 
@@ -639,6 +648,9 @@ export interface PlatformApi {
   cli: {
     getStatus(): Promise<CLIInstallStatus>;
     install(options: CLIInstallOptions): Promise<CLIInstallStatus>;
+  };
+  downloadModules: {
+    request(request: DownloadModuleRequest): Promise<DownloadModuleStatus>;
   };
   update: {
     getState(): Promise<UpdateState>;

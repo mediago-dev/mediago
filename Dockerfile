@@ -116,6 +116,7 @@ COPY --from=runtime-libraries /runtime-libraries/ /
 WORKDIR /app
 COPY --from=go-builder /out/mediago-core /usr/local/bin/mediago-core
 COPY --from=go-builder /out/runtime-deps/ /app/deps/
+COPY packages/tooling/manifests/runtime-deps.json /app/deps/runtime-deps.json
 COPY THIRD_PARTY_NOTICES.md /app/THIRD_PARTY_NOTICES.md
 EXPOSE 8899
 VOLUME ["/app/mediago"]

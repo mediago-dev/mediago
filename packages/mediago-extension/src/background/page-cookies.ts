@@ -15,16 +15,30 @@ function withCookieHeader(headers: string | undefined, cookie: string): string {
   return retained.filter(Boolean).join("\n");
 }
 
-/** Attach the browser's Xiaohongshu session only for direct HTTP handoff. */
+function sessionCookieURL(source: DetectedSource): string | undefined {
+  if (source.type === DownloadType.xiaohongshu) return source.url;
+  const url = new URL(source.url);
+  if (url.protocol !== "https:") return undefined;
+  if (
+    source.type === DownloadType.youtube &&
+    ["douyin.com", "www.douyin.com", "v.douyin.com"].includes(url.hostname)
+  ) {
+    return "https://www.douyin.com/";
+  }
+  return undefined;
+}
+
+/** Attach the matching browser session only for an explicit HTTP download. */
 export async function enrichSourcesWithPageCookies(
   sources: DetectedSource[],
   readCookies: PageCookieReader = (details) => chrome.cookies.getAll(details),
 ): Promise<DetectedSource[]> {
   return Promise.all(
     sources.map(async (source) => {
-      if (source.type !== DownloadType.xiaohongshu) return source;
       try {
-        const cookies = await readCookies({ url: source.url });
+        const url = sessionCookieURL(source);
+        if (!url) return source;
+        const cookies = await readCookies({ url });
         const cookie = cookies
           .filter(({ name }) => name.trim() !== "")
           .map(({ name, value }) => `${name}=${value}`)

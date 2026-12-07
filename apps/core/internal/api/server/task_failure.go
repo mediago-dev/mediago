@@ -24,9 +24,13 @@ func taskFailurePayload(id core.TaskID, err error) taskFailureEventPayload {
 		}
 	}
 
+	code := "download_failed"
+	if errors.Is(err, core.ErrDouyinSessionRequired) || errors.Is(err, core.ErrDouyinDetailsUnavailable) {
+		code = core.DescribeDownloadFailure(err).Code
+	}
 	return taskFailureEventPayload{
 		ID:        string(id),
-		ErrorCode: "download_failed",
+		ErrorCode: code,
 		Error:     err.Error(),
 	}
 }

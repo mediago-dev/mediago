@@ -44,6 +44,8 @@ func InferDownloadType(rawURL string) DownloadType {
 		return TypeXiaohongshu
 	case strings.HasSuffix(pathname, ".m3u8"):
 		return TypeM3U8
+	case strings.HasSuffix(pathname, ".mpd"), strings.HasSuffix(pathname, ".m3u"):
+		return TypeMediago
 	default:
 		return TypeDirect
 	}

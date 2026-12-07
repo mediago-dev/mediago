@@ -1,4 +1,30 @@
 export const en = {
+  downloadModulesTitle: "Download modules",
+  moduleChecking: "Checking…",
+  moduleUpToDate: "Up to date",
+  moduleRateLimited: "GitHub rate limit reached. Try again later.",
+  moduleRateLimitedUntil:
+    "GitHub rate limit reached. Try again after {{time}}.",
+  douyinSessionRequired:
+    "Reopen the Douyin video in your browser and start the download from its page.",
+  douyinDetailsUnavailable:
+    "Douyin did not return video details with this browser session. See the site response in the download log.",
+  moduleBundled: "Bundled",
+  moduleManual: "Manually installed",
+  moduleRestore: "Restore bundled version",
+  moduleVersionUnavailable: "Version unavailable",
+  moduleReadOnly: "This host only supports viewing module versions.",
+  modulePlatformUnavailable:
+    "The upstream release has no download for this platform.",
+  moduleMediaGoEngine: "MediaGo download engine",
+  moduleUpdateComplete: "Update complete",
+  moduleUpdatePartial:
+    "Part of the update finished. Check for updates again to retry.",
+  moduleUpdateFailed: "Update failed. Check for updates again to retry.",
+  moduleDependencyCheckOnUpdate:
+    "This server version checks dependencies when you install an update.",
+  moduleServerUpgrade: "Upgrade the MediaGo server to manage download modules.",
+  moduleInstallVersion: "Update to {{version}}",
   taskProxyBilibiliHelp:
     "BBDown cannot force a direct connection. Disable the system proxy or use yt-dlp to download without a proxy.",
   downloadTarget: "Download location",
@@ -201,7 +227,7 @@ export const en = {
   batchEmptyHint: "Parsed rows will appear here after you enter links",
   singleDownload: "Single download",
   batchListHelp:
-    "Enter one link per line. Add a video name and folder after the link if needed.",
+    "Paste one link or share message per line. A link can be followed by a video name and folder.",
   additionalHeadersHelp:
     "Enter one header per line, for example Origin: https://example.com",
   videoLink: "Video link",
@@ -212,7 +238,8 @@ export const en = {
   additionalHeaders: "Custom headers",
   pleaseEnterOnlineVideoUrl: "Enter a video URL",
   pleaseEnterCorrectVideoLink: "Enter a valid video link",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "Enter a video URL",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here:
+    "Paste a video link or a message containing one",
   videoLikeDescription:
     "Enter video links, one per line.\nFormat: URL  name (optional)  folder (optional)\n\nExamples:\nhttp://example.com/xxx.m3u8 movie1 folder1\nhttp://example.com/xxx.m3u8 movie2 folder2\nhttp://example.com/xxx.m3u8",
   additionalHeadersDescription:
@@ -562,6 +589,8 @@ If you cannot modify the settings directly, return the exact configuration snipp
   creatingDownloadTasks: "Creating…",
   confirmDownloadSources: "Confirm and create",
   streamDiscoveryNoSources: "No downloadable media found",
+  batchLinksWithoutSources:
+    "Links without downloadable media are still in the form ({{count}}).",
   streamDiscoveryOpenSourceExtractHint:
     "Open this URL in Material Extraction, complete any sign-in or page interaction, then choose a resource.",
   streamDiscoveryWebUnavailableHint:

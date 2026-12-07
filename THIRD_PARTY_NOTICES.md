@@ -4,6 +4,8 @@ MediaGo downloads the following executables from pinned upstream GitHub Releases
 while preparing build dependencies. The executables are not stored in this
 repository. Exact release tags and asset names are recorded in
 [`packages/tooling/manifests/runtime-deps.json`](packages/tooling/manifests/runtime-deps.json).
+The versions below are bundled with MediaGo. Manual updates in Settings
+download releases directly from each tool's upstream project.
 
 ## aria2-next 2.5.5
 
@@ -20,16 +22,16 @@ The downloaded executable keeps its upstream contents and is renamed to
 `aria2c` or `aria2c.exe` only so existing MediaGo process resolution remains
 compatible.
 
-## yt-dlp 2026.08.19
+## yt-dlp 2026.12.06
 
 - Project and corresponding source:
-  <https://github.com/yt-dlp/yt-dlp/tree/2026.08.19>
-- Release: <https://github.com/yt-dlp/yt-dlp/releases/tag/2026.08.19>
+  <https://github.com/yt-dlp/yt-dlp/tree/2026.12.06>
+- Release: <https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06>
 - License: the yt-dlp source is dedicated to the public domain under the
   Unlicense; official standalone executables also contain third-party
   components under their respective licenses.
 - Standalone executable notices and license texts:
-  <https://github.com/yt-dlp/yt-dlp/blob/2026.08.19/THIRD_PARTY_LICENSES.txt>
+  <https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/THIRD_PARTY_LICENSES.txt>
 
 ## Deno 2.9.5
 
@@ -51,6 +53,13 @@ recommended by yt-dlp for YouTube challenge solving.
 - License: MIT
 - License text:
   <https://github.com/nilaoda/N_m3u8DL-RE/blob/v0.6.0-beta/LICENSE>
+
+## BBDown 1.6.3
+
+MediaGo uses the platform executables from the
+[BBDown 1.6.3 release](https://github.com/nilaoda/BBDown/releases/tag/1.6.3).
+The source and upstream notices are available in the
+[corresponding source tree](https://github.com/nilaoda/BBDown/tree/1.6.3).
 
 ## MediaGo download engine v0.2.1
 
@@ -82,5 +91,9 @@ they only use the image's compatible glibc runtime, not distro codec libraries.
 - The GPL license and exact asset provenance are included in the image under
   `/app/licenses/ffmpeg/`.
 
-Desktop builds continue to use the platform-specific FFmpeg dependency recorded
-in `packages/tooling/manifests/runtime-deps.json`.
+## Desktop FFmpeg
+
+Desktop packages bundle the platform-specific executables from the
+[ffmpeg-static b6.0 release](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.0).
+The upstream project lists each platform's binary providers and build sources
+in its [release source tree](https://github.com/eugeneware/ffmpeg-static/tree/b6.0).

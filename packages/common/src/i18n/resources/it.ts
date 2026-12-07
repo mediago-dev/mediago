@@ -1,4 +1,33 @@
 export const it = {
+  downloadModulesTitle: "Moduli di download",
+  moduleChecking: "Verifica in corso…",
+  moduleUpToDate: "Aggiornato",
+  moduleRateLimited: "Limite di richieste GitHub raggiunto. Riprova più tardi.",
+  moduleRateLimitedUntil:
+    "Limite di richieste GitHub raggiunto. Riprova dopo le {{time}}.",
+  douyinSessionRequired:
+    "Riapri il video di Douyin nel browser e avvia il download dalla sua pagina.",
+  douyinDetailsUnavailable:
+    "Douyin non ha restituito i dettagli del video con questa sessione del browser. Consulta la risposta del sito nel registro del download.",
+  moduleBundled: "Versione inclusa",
+  moduleManual: "Installazione manuale",
+  moduleRestore: "Ripristina la versione inclusa",
+  moduleVersionUnavailable: "Versione non disponibile",
+  moduleReadOnly:
+    "Su questo host puoi solo visualizzare le versioni dei moduli.",
+  modulePlatformUnavailable:
+    "Il progetto originale non offre un pacchetto per questa piattaforma.",
+  moduleMediaGoEngine: "Motore di download MediaGo",
+  moduleUpdateComplete: "Aggiornamento completato",
+  moduleUpdatePartial:
+    "Aggiornamento parzialmente completato. Controlla di nuovo gli aggiornamenti per riprovare.",
+  moduleUpdateFailed:
+    "Aggiornamento non riuscito. Controlla di nuovo gli aggiornamenti per riprovare.",
+  moduleDependencyCheckOnUpdate:
+    "Questa versione del server verifica le dipendenze quando installi un aggiornamento.",
+  moduleServerUpgrade:
+    "Aggiorna il server MediaGo per gestire i moduli di download.",
+  moduleInstallVersion: "Aggiorna alla {{version}}",
   taskProxyBilibiliHelp:
     "BBDown non può forzare una connessione diretta. Disattiva il proxy di sistema o usa yt-dlp per scaricare senza proxy.",
   downloadTarget: "Destinazione del download",
@@ -202,7 +231,7 @@ export const it = {
     "Dopo aver inserito i collegamenti le righe analizzate appariranno qui",
   singleDownload: "Download singolo",
   batchListHelp:
-    "Inserisci un collegamento per riga. Se necessario, aggiungi dopo il collegamento il nome del video e la cartella.",
+    "Incolla un link o un messaggio di condivisione per riga. Dopo il link puoi indicare il nome del video e la cartella.",
   additionalHeadersHelp:
     "Inserisci un'intestazione per riga, ad esempio Origin: https://example.com",
   videoLink: "Collegamento video",
@@ -213,7 +242,8 @@ export const it = {
   additionalHeaders: "Intestazioni personalizzate",
   pleaseEnterOnlineVideoUrl: "Inserisci URL video",
   pleaseEnterCorrectVideoLink: "Inserisci una URL valida",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "Inserisci URL video",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here:
+    "Incolla un link video o un messaggio che lo contiene",
   videoLikeDescription:
     "Inserisci i collegamenti video, uno per riga.\nFormato: nome URL (facoltativo) cartella (facoltativo)\n\nEsempi:\nhttp://eempio.com/xxx.m3u8 cartella film1\nhttp://esempio.com/xxx.m3u8 cartella film2\nhttp://esempio.com/xxx.m3u8",
   additionalHeadersDescription:
@@ -568,6 +598,8 @@ Se non puoi modificare direttamente le impostazioni, restituisci il frammento di
   creatingDownloadTasks: "Creazione…",
   confirmDownloadSources: "Conferma e crea",
   streamDiscoveryNoSources: "Nessun contenuto scaricabile trovato",
+  batchLinksWithoutSources:
+    "Nel modulo restano {{count}} link per cui non sono stati trovati contenuti scaricabili.",
   streamDiscoveryOpenSourceExtractHint:
     "Apri questo URL in 'Estrazione contenuti', completa l'accesso o l'interazione richiesta e scegli una risorsa.",
   streamDiscoveryWebUnavailableHint:

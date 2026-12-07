@@ -1,6 +1,11 @@
 import { DownloadType } from "@mediago/common";
 import { ChevronDown } from "lucide-react";
-import { type MouseEvent, type ReactNode, useRef } from "react";
+import {
+  type ClipboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useRef,
+} from "react";
 import { Controller, type UseFormReturn, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -24,7 +29,7 @@ import {
 import { cn } from "@/utils";
 import { BatchDownloadField } from "./batch-download-field";
 import { DownloadProxyFields } from "./download-network-fields";
-import { DOWNLOAD_URL_RE } from "./download-form-logic";
+import { resolveDownloadUrl } from "./download-form-logic";
 
 const DOWNLOAD_TYPE_OPTIONS = [
   { value: SMART_DOWNLOAD_TYPE, labelKey: "smartDownload" },
@@ -108,6 +113,20 @@ export function DownloadFormFields({
     pasteRequest.current++;
   }
 
+  function pasteVideoLink(event: ClipboardEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    if (input.selectionStart !== 0 || input.selectionEnd !== input.value.length)
+      return;
+    const text = event.clipboardData.getData("text/plain");
+    const url = resolveDownloadUrl(text);
+    if (!url || url === text) return;
+
+    event.preventDefault();
+    if (!document.execCommand("insertText", false, url)) {
+      form.setValue("url", url, { shouldDirty: true, shouldValidate: true });
+    }
+  }
+
   async function pasteIfEmpty(event: MouseEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     if (!event.isTrusted || input.value !== "" || !navigator.clipboard) return;
@@ -122,7 +141,9 @@ export function DownloadFormFields({
       input.value === ""
     ) {
       // Insert in this turn to keep the focus check and Chromium's undoable edit together.
-      document.execCommand("insertText", false, text);
+      const value =
+        input.name === "url" ? (resolveDownloadUrl(text) ?? text) : text;
+      document.execCommand("insertText", false, value);
     }
   }
 
@@ -270,16 +291,23 @@ export function DownloadFormFields({
             id={`${formId}-url`}
             placeholder={t("pleaseEnterOnlineVideoUrlOrDragM3U8Here")}
             onContextMenu={onShowTextMenu}
+            onPaste={pasteVideoLink}
             {...pasteHandlers}
             aria-invalid={Boolean(form.formState.errors.url)}
             aria-describedby={
               form.formState.errors.url ? `${formId}-url-error` : undefined
             }
             {...form.register("url", {
+              onBlur: () => {
+                const value = form.getValues("url") ?? "";
+                const url = resolveDownloadUrl(value);
+                if (url && url !== value)
+                  form.setValue("url", url, { shouldDirty: true });
+              },
               validate: (value) => {
                 if (isBatch && !isEdit) return true;
                 if (!value?.trim()) return t("pleaseEnterOnlineVideoUrl");
-                return DOWNLOAD_URL_RE.test(value.trim())
+                return resolveDownloadUrl(value)
                   ? true
                   : t("pleaseEnterCorrectVideoLink");
               },

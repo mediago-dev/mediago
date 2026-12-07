@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/google/uuid"
 
@@ -13,6 +12,7 @@ import (
 	"caorushizi.cn/mediago/internal/core/schema"
 	"caorushizi.cn/mediago/internal/db"
 	"caorushizi.cn/mediago/internal/logger"
+	"caorushizi.cn/mediago/internal/modules"
 	"caorushizi.cn/mediago/internal/tasklog"
 	"caorushizi.cn/mediago/pkg/conf"
 )
@@ -23,6 +23,7 @@ type Runtime struct {
 	Downloader *core.DownloaderSvc
 	Queue      *core.TaskQueue
 	TaskLogs   *tasklog.Manager
+	Modules    *modules.Manager
 	Database   *db.Database
 }
 
@@ -69,8 +70,9 @@ func NewRuntime(cfg *AppConfig) (*Runtime, error) {
 	}
 	logger.Infof("Loaded %d download schemas", len(schemas.Schemas))
 
-	binMap := getBinaryMap(cfg)
-	for dt, binPath := range binMap {
+	moduleManager := modules.New(cfg.DepsDir, cfg.ConfigDir)
+	for dt, name := range core.BinaryNames {
+		binPath := moduleManager.Path(name)
 		logger.Infof("%s downloader: %s", dt, binPath)
 		if binPath == "" {
 			continue
@@ -81,7 +83,7 @@ func NewRuntime(cfg *AppConfig) (*Runtime, error) {
 			logger.Warnf("%s binary is not executable: %s", dt, binPath)
 		}
 	}
-	denoPath := filepath.Join(cfg.DepsDir, core.DenoBinaryName+exeExt())
+	denoPath := moduleManager.Path(core.DenoBinaryName)
 	logger.Infof("yt-dlp JavaScript runtime: %s", denoPath)
 	if info, err := os.Stat(denoPath); err != nil {
 		logger.Warnf("yt-dlp JavaScript runtime not found: %v", err)
@@ -90,7 +92,7 @@ func NewRuntime(cfg *AppConfig) (*Runtime, error) {
 	}
 
 	r := runner.NewPTYRunner()
-	downloader := core.NewDownloader(binMap, r, schemas, cfg)
+	downloader := core.NewDownloader(moduleManager.Path, r, schemas, cfg)
 	queue := core.NewTaskQueue(downloader, cfg.MaxRunner)
 	taskLogs := tasklog.NewManager(filepath.Join(cfg.LogDir, "tasks"))
 
@@ -151,11 +153,13 @@ func NewRuntime(cfg *AppConfig) (*Runtime, error) {
 		Downloader: downloader,
 		Queue:      queue,
 		TaskLogs:   taskLogs,
+		Modules:    moduleManager,
 		Database:   database,
 	}, nil
 }
 
 func (rt *Runtime) Close() {
+	rt.Modules.Close()
 	if rt.Database != nil {
 		_ = rt.Database.Close()
 	}
@@ -219,26 +223,6 @@ func getSystemDownloadsDir() string {
 		return downloads
 	}
 	return home
-}
-
-func exeExt() string {
-	if runtime.GOOS == "windows" {
-		return ".exe"
-	}
-	return ""
-}
-
-func getBinaryMap(cfg *AppConfig) map[core.DownloadType]string {
-	ext := exeExt()
-	m := make(map[core.DownloadType]string, len(core.BinaryNames))
-	for dt, name := range core.BinaryNames {
-		m[dt] = filepath.Join(cfg.DepsDir, name+ext)
-	}
-	return m
-}
-
-func FFmpegBinPath(cfg *AppConfig) string {
-	return filepath.Join(cfg.DepsDir, core.FFmpegBinaryName+exeExt())
 }
 
 func toInt(v any) (int, bool) {

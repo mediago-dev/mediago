@@ -28,23 +28,24 @@ type ProgressCallback func(progress int)
 
 // Converter manages ffmpeg conversion processes.
 type Converter struct {
-	ffmpegBin string
-	mu        sync.Mutex
-	cancels   map[int64]context.CancelFunc
+	ffmpegPath func() string
+	mu         sync.Mutex
+	cancels    map[int64]context.CancelFunc
 }
 
-// NewConverter creates a Converter with the given ffmpeg binary path.
-func NewConverter(ffmpegBin string) *Converter {
+// NewConverter resolves the selected FFmpeg when each conversion starts.
+func NewConverter(ffmpegPath func() string) *Converter {
 	return &Converter{
-		ffmpegBin: ffmpegBin,
-		cancels:   make(map[int64]context.CancelFunc),
+		ffmpegPath: ffmpegPath,
+		cancels:    make(map[int64]context.CancelFunc),
 	}
 }
 
 // Start begins an ffmpeg conversion. It blocks until the conversion completes or is cancelled.
 // The onProgress callback is called periodically with the current progress percentage.
 func (c *Converter) Start(id int64, inputPath, outputFormat, quality string, onProgress ProgressCallback) (outputPath string, err error) {
-	if c.ffmpegBin == "" {
+	ffmpegBin := c.ffmpegPath()
+	if ffmpegBin == "" {
 		return "", fmt.Errorf("ffmpeg binary path not configured")
 	}
 
@@ -54,7 +55,7 @@ func (c *Converter) Start(id int64, inputPath, outputFormat, quality string, onP
 	outputPath = filepath.Join(dir, base+"."+outputFormat)
 
 	// Get input duration for progress calculation
-	duration := c.probeDuration(inputPath)
+	duration := probeDuration(ffmpegBin, inputPath)
 
 	// Build ffmpeg args
 	args := buildFFmpegArgs(inputPath, outputPath, outputFormat, quality)
@@ -71,7 +72,7 @@ func (c *Converter) Start(id int64, inputPath, outputFormat, quality string, onP
 		cancel()
 	}()
 
-	cmd := exec.CommandContext(ctx, c.ffmpegBin, args...)
+	cmd := exec.CommandContext(ctx, ffmpegBin, args...)
 
 	// ffmpeg writes progress to stderr
 	stderr, pipeErr := cmd.StderrPipe()
@@ -134,8 +135,8 @@ func (c *Converter) Stop(id int64) {
 }
 
 // probeDuration uses ffprobe to get the input file duration.
-func (c *Converter) probeDuration(inputPath string) time.Duration {
-	ffprobe := companionBinaryPath(c.ffmpegBin, "ffprobe")
+func probeDuration(ffmpegBin, inputPath string) time.Duration {
+	ffprobe := companionBinaryPath(ffmpegBin, "ffprobe")
 	if _, err := os.Stat(ffprobe); err == nil {
 		cmd := exec.Command(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", inputPath)
 		out, cmdErr := cmd.Output()
@@ -150,7 +151,7 @@ func (c *Converter) probeDuration(inputPath string) time.Duration {
 
 	// Some dependency bundles contain ffmpeg without ffprobe. Reading the input
 	// metadata through ffmpeg is fast and still provides the duration.
-	cmd := exec.Command(c.ffmpegBin, "-hide_banner", "-i", inputPath)
+	cmd := exec.Command(ffmpegBin, "-hide_banner", "-i", inputPath)
 	out, _ := cmd.CombinedOutput()
 	if duration := parseFFmpegDuration(string(out)); duration > 0 {
 		return duration

@@ -138,12 +138,17 @@ export default class MainWindow extends Window {
     }
   };
 
-  onDownloadFailed = async (id: number, err: unknown) => {
+  onDownloadFailed = async (
+    id: number,
+    err: unknown,
+    errorCode?: DownloadFailedEvent["data"]["errorCode"],
+    dependency?: string,
+  ) => {
     this.logger.info(`taskId: ${id} failed`, err);
 
     const data: DownloadFailedEvent = {
       type: "failed",
-      data: { id, error: String(err) },
+      data: { id, error: String(err), errorCode, dependency },
     };
     this.send(DOWNLOAD_EVENT_NAME, data);
 
