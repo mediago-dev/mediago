@@ -2,7 +2,12 @@ import type { DownloadFailedData, DownloadFailedEvent } from "@mediago/common";
 
 const DOWNLOAD_ID_PATTERN = /^[1-9]\d*$/;
 const MAX_SAFE_DECIMAL_LENGTH = 16;
-const FAILURE_CODES = new Set(["dependency_missing", "download_failed"]);
+const FAILURE_CODES = new Set([
+  "dependency_missing",
+  "download_failed",
+  "douyin_session_required",
+  "douyin_details_unavailable",
+]);
 
 export type PersistedDownloadEventType =
   | "start"

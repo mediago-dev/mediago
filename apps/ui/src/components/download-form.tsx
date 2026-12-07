@@ -42,11 +42,10 @@ import { DiscoveredSourcePicker } from "./discovered-source-picker";
 import { DownloadFormFields } from "./download-form-fields";
 import { DownloadTargetField } from "./download-network-fields";
 import {
-  buildDownloadTasks,
   createDownloadFormValues,
+  planDownloadSubmission,
   resolveEditTaskId,
-  resolveSmartSubmitMode,
-  type SmartSubmitMode,
+  type DownloadSourceInspection,
 } from "./download-form-logic";
 import { M3u8ValidationDialog } from "./m3u8-validation-dialog";
 import { StreamDiscoveryFallbackDialog } from "./stream-discovery-fallback-dialog";
@@ -65,6 +64,14 @@ export interface DownloadFormProps {
 
 export type SubmitIntent = "save" | "download-now" | "docker";
 
+interface DownloadSubmission {
+  intent: SubmitIntent;
+  target: "local" | "docker";
+  values: DownloadFormItem;
+  inspections: DownloadSourceInspection[];
+  unresolvedLines: string[];
+}
+
 export default function DownloadForm({
   id,
   initialValues,
@@ -80,8 +87,7 @@ export default function DownloadForm({
   );
   const [videoFolders, setVideoFolders] = useState<string[]>([]);
   const formId = useId();
-  const pendingSmartIntent = useRef<SubmitIntent | null>(null);
-  const pendingSmartMode = useRef<SmartSubmitMode | null>(null);
+  const pendingSubmission = useRef<DownloadSubmission | null>(null);
   const { t } = useTranslation();
   const { app, contextMenu } = usePlatform();
   const { createTab, loadUrl } = useBrowserActions();
@@ -111,6 +117,9 @@ export default function DownloadForm({
         values.proxyMode !== "inherit",
       ),
     );
+    return () => {
+      pendingSubmission.current = null;
+    };
   }, [form, initialValues, open]);
 
   useAsyncEffect(async () => {
@@ -127,8 +136,7 @@ export default function DownloadForm({
     onOpenChange(nextOpen);
     if (!nextOpen) {
       setAdvancedOpen(false);
-      pendingSmartIntent.current = null;
-      pendingSmartMode.current = null;
+      pendingSubmission.current = null;
       void smartStream.cancel();
     }
   });
@@ -140,119 +148,172 @@ export default function DownloadForm({
     ]);
   });
 
-  const openSourceExtract = useMemoizedFn(async (requestedURL?: string) => {
-    const url = requestedURL?.trim() || form.getValues("url")?.trim();
-    if (!url) return false;
+  const cancelSmartStream = useMemoizedFn(() => {
+    pendingSubmission.current = null;
+    setSubmittingIntent(null);
+    void smartStream.cancel();
+  });
+
+  const openSourceExtract = useMemoizedFn(async () => {
+    const submission = pendingSubmission.current;
+    const url = submission?.inspections[0]?.url;
+    if (!submission || !url) return false;
 
     await app.showBrowserWindow();
     const tabId = await createTab();
-    if (!tabId) return false;
+    if (!tabId || pendingSubmission.current !== submission) return false;
 
-    smartStream.dismissFallback();
-    pendingSmartIntent.current = null;
-    pendingSmartMode.current = null;
-    setOpen(false);
+    if (submission.values.batch) cancelSmartStream();
+    else setOpen(false);
     void loadUrl(url, tabId);
     return true;
   });
 
-  const beginSourceInspection = useMemoizedFn(
-    async (
-      values: DownloadFormItem,
-      intent: SubmitIntent,
-      mode: SmartSubmitMode,
-    ) => {
-      pendingSmartIntent.current = intent;
-      pendingSmartMode.current = mode;
-      const result = await smartStream.begin(
-        values,
-        {
-          startDownload: intent === "download-now",
-          target:
-            intent === "docker" ||
-            (!isWeb && values.downloadTarget === "docker")
-              ? "docker"
-              : "local",
-        },
-        { allowBrowserDiscovery: mode === "smart" },
-      );
-      return result;
+  const continueSubmission = useMemoizedFn(
+    async (submission: DownloadSubmission) => {
+      if (pendingSubmission.current !== submission) return;
+      const { inspections, intent, target, values, unresolvedLines } =
+        submission;
+      while (inspections.length) {
+        const next = inspections[0];
+        // Keep only outstanding rows in the form so cancelling or retrying a
+        // mixed batch cannot submit the successful rows again.
+        if (values.batch) {
+          form.setValue(
+            "batchList",
+            [
+              ...unresolvedLines,
+              ...inspections.map((row) => row.batchLine),
+            ].join("\n"),
+          );
+        }
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- The source picker handles one page at a time.
+          const result = await smartStream.begin(
+            { ...values, url: next.url, name: next.name, folder: next.folder },
+            { target, startDownload: intent === "download-now" },
+            { allowBrowserDiscovery: next.mode === "smart" },
+          );
+          if (
+            pendingSubmission.current !== submission ||
+            result.kind === "sources" ||
+            !next.batchLine ||
+            inspections.length === 1
+          )
+            return;
+          unresolvedLines.push(next.batchLine);
+          inspections.shift();
+        } catch (error) {
+          if (pendingSubmission.current === submission)
+            pendingSubmission.current = null;
+          throw error;
+        }
+      }
+      if (unresolvedLines.length) {
+        form.setValue("batchList", unresolvedLines.join("\n"));
+        pendingSubmission.current = null;
+        toast.add({
+          title: t("batchLinksWithoutSources", {
+            count: unresolvedLines.length,
+          }),
+          type: "warning",
+        });
+        onConfirm?.(values);
+        return;
+      }
+      if (target === "docker" && (!existingTask || intent === "docker")) {
+        toast.add({ title: t("addToDockerSuccess"), type: "success" });
+      } else if (intent === "save" && !isEdit) {
+        tdApp.onEvent(ADD_TO_LIST, { id });
+      } else if (intent === "download-now") {
+        tdApp.onEvent(DOWNLOAD_NOW, { id });
+      }
+      setOpen(false);
+      onConfirm?.(values);
     },
   );
 
-  const submit = useMemoizedFn(async (intent: SubmitIntent) => {
-    if (submittingIntent || !(await form.trigger())) return;
+  const showSubmitError = useMemoizedFn((error: unknown) => {
+    if ((error as Error)?.name !== "AbortError") {
+      toast.add({
+        title: (error as Error)?.message || t("pleaseEnterCorrectFormInfo"),
+        type: "error",
+      });
+    }
+  });
 
-    setSubmittingIntent(intent);
-    try {
+  const submit = useMemoizedFn(
+    async (intent: SubmitIntent, hlsValidationFailed = false) => {
+      if (pendingSubmission.current) return;
+
       const values = form.getValues();
       const target =
         intent === "docker" || (!isWeb && values.downloadTarget === "docker")
           ? "docker"
           : "local";
-      if (target === "docker" && !enableDocker)
-        throw new Error(t("dockerDownloadSetupHelp"));
-      const smartSubmitMode = resolveSmartSubmitMode(values, isEdit);
-      if (smartSubmitMode) {
-        await beginSourceInspection(values, intent, smartSubmitMode);
-        return;
-      }
-      const tasks = buildDownloadTasks(values, isWeb ? "docker" : target);
-
-      if (
-        target === "docker" &&
-        (!existingTask ||
-          initialValues.origin !== "docker" ||
-          intent === "docker")
-      ) {
-        await addVideosToDocker({
-          items: tasks,
-          immediate: intent === "download-now",
-        });
-        toast.add({ title: t("addToDockerSuccess"), type: "success" });
-        setOpen(false);
-        onConfirm?.(values);
-        return;
-      }
-
-      const editId = resolveEditTaskId(values.id);
-      if (isEdit && editId !== undefined) {
-        if (values.origin === "docker") {
-          await editDockerDownloadTask(editId, tasks[0]);
-        } else {
-          await editDownloadTask(editId, tasks[0]);
+      const submission: DownloadSubmission = {
+        values,
+        intent,
+        target,
+        inspections: [],
+        unresolvedLines: [],
+      };
+      pendingSubmission.current = submission;
+      setSubmittingIntent(intent);
+      try {
+        const valid = await form.trigger();
+        if (pendingSubmission.current !== submission) return;
+        if (!valid) {
+          pendingSubmission.current = null;
+          return;
         }
-        if (intent === "download-now") {
-          if (values.origin === "docker") {
-            await startDockerDownload(editId);
+        if (target === "docker" && !enableDocker)
+          throw new Error(t("dockerDownloadSetupHelp"));
+        const { tasks, inspections } = planDownloadSubmission(
+          values,
+          isWeb ? "docker" : target,
+          isEdit,
+          hlsValidationFailed,
+        );
+        submission.inspections = inspections;
+        const editId = resolveEditTaskId(values.id);
+        if (tasks.length > 0) {
+          if (
+            target === "docker" &&
+            (!existingTask ||
+              initialValues.origin !== "docker" ||
+              intent === "docker")
+          ) {
+            await addVideosToDocker({
+              items: tasks,
+              immediate: intent === "download-now",
+            });
+          } else if (isEdit && editId !== undefined) {
+            if (values.origin === "docker") {
+              await editDockerDownloadTask(editId, tasks[0]);
+              if (intent === "download-now") await startDockerDownload(editId);
+            } else {
+              await editDownloadTask(editId, tasks[0]);
+              if (intent === "download-now") await startDownload(editId);
+            }
           } else {
-            await startDownload(editId);
+            await createDownloadTasks(tasks, intent === "download-now");
           }
         }
-      } else {
-        await createDownloadTasks(tasks, intent === "download-now");
+        await continueSubmission(submission);
+      } catch (error) {
+        if (pendingSubmission.current === submission)
+          pendingSubmission.current = null;
+        showSubmitError(error);
+      } finally {
+        if (
+          !pendingSubmission.current ||
+          pendingSubmission.current === submission
+        )
+          setSubmittingIntent(null);
       }
-
-      if (intent === "save" && !isEdit) {
-        tdApp.onEvent(ADD_TO_LIST, { id });
-      }
-      if (intent === "download-now") {
-        tdApp.onEvent(DOWNLOAD_NOW, { id });
-      }
-
-      setOpen(false);
-      onConfirm?.(values);
-    } catch (error: unknown) {
-      if ((error as Error)?.name !== "AbortError") {
-        toast.add({
-          title: (error as Error)?.message || t("pleaseEnterCorrectFormInfo"),
-          type: "error",
-        });
-      }
-    } finally {
-      setSubmittingIntent(null);
-    }
-  });
+    },
+  );
 
   const submitting = submittingIntent !== null;
   const smartPhase = smartStream.view.machine.phase;
@@ -264,42 +325,27 @@ export default function DownloadForm({
       names: Record<string, string>,
       variantUrls: Record<string, string>,
     ) => {
-      const intent = pendingSmartIntent.current;
-      if (!intent) return;
-      setSubmittingIntent(intent);
+      const submission = pendingSubmission.current;
+      if (!submission || submittingIntent) return;
+      setSubmittingIntent(submission.intent);
       try {
         await smartStream.confirm(sourceIds, names, variantUrls);
-        const values = form.getValues();
-        if (intent === "docker" || dockerTarget)
-          toast.add({ title: t("addToDockerSuccess"), type: "success" });
-        if (intent === "save") tdApp.onEvent(ADD_TO_LIST, { id });
-        if (intent === "download-now") tdApp.onEvent(DOWNLOAD_NOW, { id });
-        pendingSmartIntent.current = null;
-        pendingSmartMode.current = null;
-        setOpen(false);
-        onConfirm?.(values);
+        submission.inspections.shift();
+        await continueSubmission(submission);
       } catch (error) {
-        toast.add({
-          title:
-            error instanceof Error
-              ? error.message
-              : t("pleaseEnterCorrectFormInfo"),
-          type: "error",
-        });
+        showSubmitError(error);
       } finally {
-        setSubmittingIntent(null);
+        if (
+          !pendingSubmission.current ||
+          pendingSubmission.current === submission
+        )
+          setSubmittingIntent(null);
       }
     },
   );
 
-  const cancelSmartStream = useMemoizedFn(() => {
-    pendingSmartIntent.current = null;
-    pendingSmartMode.current = null;
-    void smartStream.cancel();
-  });
-
   const useSmartDownload = useMemoizedFn(async () => {
-    const intent = pendingSmartIntent.current;
+    const intent = pendingSubmission.current?.intent;
     if (!intent) return;
 
     form.setValue("type", SMART_DOWNLOAD_TYPE, {
@@ -307,20 +353,9 @@ export default function DownloadForm({
       shouldValidate: true,
     });
     useConfigStore.getState().setLastDownloadTypes(SMART_DOWNLOAD_TYPE);
+    pendingSubmission.current = null;
     smartStream.dismissFallback();
-    setSubmittingIntent(intent);
-    try {
-      await beginSourceInspection(form.getValues(), intent, "smart");
-    } catch (error: unknown) {
-      if ((error as Error)?.name !== "AbortError") {
-        toast.add({
-          title: (error as Error)?.message || t("pleaseEnterCorrectFormInfo"),
-          type: "error",
-        });
-      }
-    } finally {
-      setSubmittingIntent(null);
-    }
+    await submit(intent, true);
   });
 
   const smartProgressOpen =
@@ -328,8 +363,9 @@ export default function DownloadForm({
   const smartPickerOpen =
     smartPhase === "selecting" || smartPhase === "creating";
   const smartFallbackOpen = Boolean(smartStream.view.fallbackReason);
+  const inspection = pendingSubmission.current?.inspections[0];
   const smartWorkflowOpen =
-    pendingSmartMode.current !== null &&
+    Boolean(inspection) &&
     (smartProgressOpen || smartPickerOpen || smartFallbackOpen);
 
   return (
@@ -423,7 +459,7 @@ export default function DownloadForm({
       <StreamDiscoveryProgressDialog
         open={open && smartProgressOpen}
         phase={smartPhase}
-        url={form.getValues("url")}
+        url={inspection?.url}
         onCancel={cancelSmartStream}
       />
       <DiscoveredSourcePicker
@@ -436,23 +472,20 @@ export default function DownloadForm({
       />
       <StreamDiscoveryFallbackDialog
         canOpenSourceExtract={!isWeb}
+        url={inspection?.batchLine ? inspection.url : undefined}
         open={
           open &&
           Boolean(smartStream.view.fallbackReason) &&
-          pendingSmartMode.current === "smart"
+          inspection?.mode === "smart"
         }
-        onClose={() => {
-          pendingSmartIntent.current = null;
-          pendingSmartMode.current = null;
-          smartStream.dismissFallback();
-        }}
+        onClose={cancelSmartStream}
         onOpenSourceExtract={() => void openSourceExtract()}
       />
       <M3u8ValidationDialog
         open={
           open &&
           Boolean(smartStream.view.fallbackReason) &&
-          pendingSmartMode.current === "hls-only"
+          inspection?.mode === "hls-only"
         }
         onCancel={cancelSmartStream}
         onUseSmartDownload={() => void useSmartDownload()}

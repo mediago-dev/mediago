@@ -14,6 +14,8 @@ const DOWNLOAD_TYPES = new Set<string>(Object.values(DownloadType));
 const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 const ELECTRON_PROTOCOLS = new Set(["http:", "https:", "file:", "magnet:"]);
 const EXTRACT_HTTP_URL_RE = /https?:\/\/[^\s<>"']+/i;
+const DIRECT_DOWNLOAD_PATH_RE =
+  /\.(?:mp4|m4v|mkv|webm|mov|avi|flv|f4v|wmv|mpeg|mpg|ts|rmvb|3gp|3g2|mp3|m4a|m4b|m4p|m4r|aac|ogg|opus|wav|flac|torrent)$/i;
 
 export interface NormalizeShareIntentOptions {
   allowedProtocols?: ReadonlySet<string>;
@@ -44,7 +46,7 @@ export function isDownloadType(
   return Boolean(value && DOWNLOAD_TYPES.has(value));
 }
 
-export function inferDownloadType(value: string): DownloadType {
+export function matchDownloadType(value: string): DownloadType | undefined {
   try {
     const parsed = new URL(value);
     const hostname = parsed.hostname.toLowerCase();
@@ -80,10 +82,24 @@ export function inferDownloadType(value: string): DownloadType {
       return DownloadType.youtube;
     }
     if (pathname.endsWith(".m3u8")) return DownloadType.m3u8;
+    if (pathname.endsWith(".mpd") || pathname.endsWith(".m3u")) {
+      return DownloadType.mediago;
+    }
+    if (
+      parsed.protocol === "file:" ||
+      parsed.protocol === "magnet:" ||
+      DIRECT_DOWNLOAD_PATH_RE.test(pathname)
+    ) {
+      return DownloadType.direct;
+    }
   } catch {
     // Invalid values are rejected by normalizeShareIntent.
   }
-  return DownloadType.direct;
+  return undefined;
+}
+
+export function inferDownloadType(value: string): DownloadType {
+  return matchDownloadType(value) ?? DownloadType.direct;
 }
 
 function isSupportedXiaohongshuURL(

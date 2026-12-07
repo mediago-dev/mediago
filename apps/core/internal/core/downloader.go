@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ var (
 	ErrUnsupportedType             = errors.New("unsupported download type")
 	ErrDownloadOutputMissing       = errors.New("download finished without a media output")
 	ErrM3U8OutputMissing           = errors.New("m3u8 download finished without a merged media file")
+	ErrDouyinSessionRequired       = errors.New("Douyin requires a fresh browser session. Reopen the video page and start the download from there")
+	ErrDouyinDetailsUnavailable    = errors.New("Douyin did not return video details with the supplied browser session. See the preceding site response")
 	ErrXiaohongshuVideoUnavailable = errors.New(
 		"xiaohongshu video unavailable: this note has no video, or its signed link/session has expired; reopen the video note and click download again",
 	)
@@ -72,21 +75,21 @@ type outputCandidate struct {
 
 // DownloaderSvc is the downloader service
 type DownloaderSvc struct {
-	binMap  map[DownloadType]string // mapping from download type to executable path
-	runner  Runner                  // command executor
-	schemas schema.SchemaList       // schema configuration list
-	tracker *parser.ProgressTracker // progress throttler
-	cfg     interface{}             // AppConfig
+	binaryPath func(string) string
+	runner     Runner                  // command executor
+	schemas    schema.SchemaList       // schema configuration list
+	tracker    *parser.ProgressTracker // progress throttler
+	cfg        interface{}             // AppConfig
 }
 
 // NewDownloader creates a new downloader service instance
-func NewDownloader(binMap map[DownloadType]string, runner Runner, schemas schema.SchemaList, cfg interface{}) *DownloaderSvc {
+func NewDownloader(binaryPath func(string) string, runner Runner, schemas schema.SchemaList, cfg interface{}) *DownloaderSvc {
 	return &DownloaderSvc{
-		binMap:  binMap,
-		runner:  runner,
-		schemas: schemas,
-		tracker: parser.NewTracker(),
-		cfg:     cfg,
+		binaryPath: binaryPath,
+		runner:     runner,
+		schemas:    schemas,
+		tracker:    parser.NewTracker(),
+		cfg:        cfg,
 	}
 }
 
@@ -191,9 +194,26 @@ func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath 
 	}
 
 	if p.Type == TypeYoutube {
-		if denoPath := d.ytDLPDenoPath(); denoPath != "" {
-			out = append(out, "--js-runtimes", "deno:"+denoPath)
+		out = append(out, "--js-runtimes", "deno:"+d.binaryPath(DenoBinaryName))
+	}
+	// Manually installed executables need not share a directory. Leave
+	// explicit schema arguments and tools' fallback discovery intact.
+	appendToolPath := func(flag, path string) {
+		if slices.Contains(out, flag) {
+			return
 		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			out = append(out, flag, path)
+		}
+	}
+	switch p.Type {
+	case TypeYoutube, TypeXiaohongshu:
+		appendToolPath("--ffmpeg-location", ffmpegPath)
+	case TypeBilibili:
+		appendToolPath("--ffmpeg-path", ffmpegPath)
+		appendToolPath("--aria2c-path", d.binaryPath(BinaryNames[TypeDirect]))
+	case TypeMediago:
+		appendToolPath("--ffmpeg-path", ffmpegPath)
 	}
 
 	return out
@@ -230,6 +250,12 @@ func appendYTDLPCookieFile(args []string, p DownloadParams) ([]string, func(), e
 	if strings.EqualFold(parsedURL.Scheme, "https") {
 		secure = "TRUE"
 	}
+	host := parsedURL.Hostname()
+	// Browser handoff reads the Douyin session from its canonical HTTPS page,
+	// including when the task starts with a v.douyin.com share link.
+	if strings.EqualFold(host, "v.douyin.com") || strings.EqualFold(host, "douyin.com") {
+		host, secure = "www.douyin.com", "TRUE"
+	}
 	var contents strings.Builder
 	contents.WriteString("# Netscape HTTP Cookie File\n")
 	contents.WriteString("# Generated temporarily by MediaGo.\n")
@@ -237,7 +263,7 @@ func appendYTDLPCookieFile(args []string, p DownloadParams) ([]string, func(), e
 		fmt.Fprintf(
 			&contents,
 			"%s\tFALSE\t/\t%s\t0\t%s\t%s\n",
-			parsedURL.Hostname(),
+			host,
 			secure,
 			cookie.Name,
 			cookie.Value,
@@ -250,19 +276,6 @@ func appendYTDLPCookieFile(args []string, p DownloadParams) ([]string, func(), e
 		return nil, nil, fmt.Errorf("write yt-dlp cookie file: %w", err)
 	}
 	return append(args, "--cookies", cookiePath), cleanup, nil
-}
-
-func (d *DownloaderSvc) ytDLPDenoPath() string {
-	ytDLPPath := d.binMap[TypeYoutube]
-	if ytDLPPath == "" {
-		return ""
-	}
-
-	denoName := DenoBinaryName
-	if strings.EqualFold(filepath.Ext(ytDLPPath), ".exe") {
-		denoName += ".exe"
-	}
-	return filepath.Join(filepath.Dir(ytDLPPath), denoName)
 }
 
 func headerValue(headers []string, name string) string {
@@ -650,13 +663,14 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 	}
 
 	// get the executable path for the corresponding download type
-	bin, ok := d.binMap[p.Type]
-	if !ok || bin == "" {
+	name, ok := BinaryNames[p.Type]
+	if !ok || name == "" {
 		logger.Error("Binary not configured for download type",
 			zap.String("id", string(p.ID)),
 			zap.String("type", string(p.Type)))
 		return DownloadResult{}, fmt.Errorf("binary not configured for type %q", p.Type)
 	}
+	bin := d.binaryPath(name)
 
 	// check if the binary file actually exists on disk
 	if _, statErr := os.Stat(bin); statErr != nil {
@@ -709,20 +723,14 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 	p.Headers = mediahttp.ForwardableHeaders(p.Headers)
 	configurable, canConfigure := d.runner.(ConfigurableRunner)
 	environment := DownloadProxyEnvironment(proxy)
-	var ffmpegPath, mergeDir string
-	if m3u8Binary := d.binMap[TypeM3U8]; m3u8Binary != "" && len(schema.Args["ffmpegBinaryPath"].ArgsName) > 0 {
-		ffmpegName := FFmpegBinaryName
-		if strings.EqualFold(filepath.Ext(m3u8Binary), ".exe") {
-			ffmpegName += ".exe"
+	ffmpegPath := d.binaryPath(FFmpegBinaryName)
+	var mergeDir string
+	if p.Type == TypeM3U8 && canConfigure && len(schema.Args["ffmpegBinaryPath"].ArgsName) > 0 {
+		ffmpegPath, mergeDir, environment, err = monitorM3U8Merge(ffmpegPath, environment)
+		if err != nil {
+			return DownloadResult{}, fmt.Errorf("prepare FFmpeg merge diagnostics: %w", err)
 		}
-		ffmpegPath = filepath.Join(filepath.Dir(m3u8Binary), ffmpegName)
-		if p.Type == TypeM3U8 && canConfigure {
-			ffmpegPath, mergeDir, environment, err = monitorM3U8Merge(ffmpegPath, environment)
-			if err != nil {
-				return DownloadResult{}, fmt.Errorf("prepare FFmpeg merge diagnostics: %w", err)
-			}
-			defer os.RemoveAll(mergeDir)
-		}
+		defer os.RemoveAll(mergeDir)
 	}
 	args := d.buildArgs(p, schema, ffmpegPath)
 	switch p.Type {
@@ -757,10 +765,14 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 	var liveDetected atomic.Bool
 	var reportedOutput string
 	var sawXiaohongshuNoVideoFormats bool
+	var sawDouyinSessionError atomic.Bool
 	var reportedOutputMu sync.Mutex
 
 	// process console output line by line
 	onLine := func(line string) {
+		if isYTDLPType(p.Type) && strings.Contains(line, "ERROR: [Douyin]") && strings.Contains(line, "Fresh cookies") {
+			sawDouyinSessionError.Store(true)
+		}
 		// The native downloader prints Done even on merge failure. The queue
 		// emits the completion message after validating and saving the result.
 		if p.Type == TypeM3U8 {
@@ -890,6 +902,12 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 	}
 
 	if err != nil {
+		if sawDouyinSessionError.Load() && !errors.Is(err, context.Canceled) {
+			if headerValue(p.Headers, "Cookie") != "" {
+				return DownloadResult{}, ErrDouyinDetailsUnavailable
+			}
+			return DownloadResult{}, ErrDouyinSessionRequired
+		}
 		reportedOutputMu.Lock()
 		xiaohongshuVideoUnavailable := sawXiaohongshuNoVideoFormats
 		reportedOutputMu.Unlock()

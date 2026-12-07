@@ -15,6 +15,7 @@ interface StreamDiscoveryFallbackDialogProps {
   onClose: () => void;
   onOpenSourceExtract: () => void;
   open: boolean;
+  url?: string;
 }
 
 export function StreamDiscoveryFallbackDialog({
@@ -22,6 +23,7 @@ export function StreamDiscoveryFallbackDialog({
   onClose,
   onOpenSourceExtract,
   open,
+  url,
 }: StreamDiscoveryFallbackDialogProps) {
   const { t } = useTranslation();
   return (
@@ -33,6 +35,7 @@ export function StreamDiscoveryFallbackDialog({
           </div>
           <DialogTitle>{t("streamDiscoveryNoSources")}</DialogTitle>
           <DialogDescription>
+            {url && <span className="mb-1 block break-all">{url}</span>}
             {canOpenSourceExtract
               ? t("streamDiscoveryOpenSourceExtractHint")
               : t("streamDiscoveryWebUnavailableHint")}

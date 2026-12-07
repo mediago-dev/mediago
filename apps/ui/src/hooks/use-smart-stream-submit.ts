@@ -253,11 +253,11 @@ export function useSmartStreamSubmit() {
     controllerRef.current = null;
     const discoveryId = discoveryIdRef.current;
     discoveryIdRef.current = undefined;
+    contextRef.current = null;
+    setView(initialView());
     if (discoveryId) {
       await cancelSourceDiscovery(discoveryId).catch(() => undefined);
     }
-    contextRef.current = null;
-    setView(initialView());
   };
 
   useEffect(() => {
@@ -277,6 +277,7 @@ export function useSmartStreamSubmit() {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
+    discoveryIdRef.current = undefined;
     contextRef.current = { intent, values };
     let machine = transitionSmartStreamSubmit(createSmartStreamSubmitState(), {
       type: "submit",
@@ -297,6 +298,10 @@ export function useSmartStreamSubmit() {
           target: intent.target,
           isWeb,
           onDiscoveryCreated: (discoveryId) => {
+            if (controller.signal.aborted) {
+              void cancelSourceDiscovery(discoveryId).catch(() => undefined);
+              return;
+            }
             discoveryIdRef.current = discoveryId;
             machine = transitionSmartStreamSubmit(machine, {
               type: "probeNeedsDiscovery",
@@ -343,6 +348,7 @@ export function useSmartStreamSubmit() {
         // Discovery remains usable if the duplicate preflight is unavailable;
         // the authoritative Core still rejects a concurrent duplicate.
       }
+      controller.signal.throwIfAborted();
       const sources = prepareSmartStreamSources(result.sources, {
         existingUrls,
         requestedName: values.name,
@@ -355,13 +361,12 @@ export function useSmartStreamSubmit() {
       });
       return { ...result, sources };
     } catch (error) {
-      if (!controller.signal.aborted) {
-        machine = transitionSmartStreamSubmit(machine, {
-          type: "fail",
-          reason: error instanceof Error ? error.message : String(error),
-        });
-        setView({ machine, partial: false, sources: [] });
-      }
+      controller.signal.throwIfAborted();
+      machine = transitionSmartStreamSubmit(machine, {
+        type: "fail",
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      setView({ machine, partial: false, sources: [] });
       throw error;
     }
   };

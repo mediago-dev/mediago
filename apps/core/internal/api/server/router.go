@@ -20,6 +20,11 @@ func (s *Server) registerRoutes() {
 	}
 
 	api := s.engine.Group("/api")
+	if s.moduleHandler != nil {
+		s.moduleHandler.Register(api.Group("/modules"), s.webModuleUpdates)
+		private := bridge.Group("", s.discoveryBridgeHandler.RequireAuthorization)
+		s.moduleHandler.Register(private.Group("/modules"), true)
+	}
 	{
 		api.POST("/tasks", s.taskHandler.Create)
 		api.GET("/tasks/:id", s.taskHandler.Get)

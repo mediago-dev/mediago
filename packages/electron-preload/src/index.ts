@@ -168,6 +168,16 @@ const electronApi: PlatformApi = {
       return ipcRenderer.invoke(IPC.cli.install, options);
     },
   },
+  downloadModules: {
+    async request(request) {
+      const result = await ipcRenderer.invoke(
+        IPC.downloadModules.request,
+        request,
+      );
+      if (result.code !== 0) throw new Error(result.message);
+      return result.data;
+    },
+  },
   update: {
     getState() {
       return ipcRenderer.invoke(IPC.update.getState);

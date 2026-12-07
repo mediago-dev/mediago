@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { provide } from "@inversifyjs/binding-decorators";
 import {
+  type ApiResponse,
   type CreateTaskResponse,
   MediaGoClient,
   MediaGoBridgeClient,
@@ -13,6 +14,9 @@ import { ServiceRunner } from "@mediago/service-runner";
 import {
   DownloadProgress,
   DownloadStatus,
+  downloadModulePath,
+  type DownloadModuleRequest,
+  type DownloadModuleStatus,
   type DownloadType,
 } from "@mediago/common";
 import { inject, injectable } from "inversify";
@@ -51,6 +55,7 @@ interface DownloaderStartOperation {
 @provide()
 export class DownloaderServer extends EventEmitter {
   private serverUrl = "";
+  private bridgeToken = "";
   private client: MediaGoClient | null = null;
   private runner: ServiceRunner | null = null;
   private events: TaskEventEmitter | null = null;
@@ -134,6 +139,7 @@ export class DownloaderServer extends EventEmitter {
     if (this.runner !== runner) return;
 
     this.serverUrl = runner.getURL();
+    this.bridgeToken = operation.bridgeToken;
 
     this.logger.info("Downloader server started at:", this.serverUrl);
 
@@ -161,7 +167,13 @@ export class DownloaderServer extends EventEmitter {
     });
 
     events.on("download-failed", (payload) => {
-      this.emit("download-failed", payload.id, payload.error);
+      this.emit(
+        "download-failed",
+        payload.id,
+        payload.error,
+        payload.errorCode,
+        payload.dependency,
+      );
       this.stopPollingIfIdle();
     });
 
@@ -189,6 +201,7 @@ export class DownloaderServer extends EventEmitter {
     const runner = this.runner;
     this.runner = null;
     this.serverUrl = "";
+    this.bridgeToken = "";
     const discoveryStop = this.discoveryStarted
       ? this.discoveryExecutor.stop()
       : Promise.resolve();
@@ -304,6 +317,36 @@ export class DownloaderServer extends EventEmitter {
       throw new Error("DownloaderServer not started");
     }
     return this.client;
+  }
+
+  async requestDownloadModules(
+    request: DownloadModuleRequest,
+  ): Promise<DownloadModuleStatus> {
+    if (!this.serverUrl || !this.bridgeToken)
+      throw new Error("MediaGo Core is unavailable");
+    const path = downloadModulePath(request.action, request.moduleId);
+    const response = await fetch(`${this.serverUrl}/api/bridge${path}`, {
+      method: request.action === "status" ? "GET" : "POST",
+      headers: {
+        Authorization: `Bearer ${this.bridgeToken}`,
+        "Content-Type": "application/json",
+      },
+      body:
+        request.action === "install"
+          ? JSON.stringify({ version: request.version })
+          : undefined,
+      redirect: "error",
+      signal: AbortSignal.timeout(35_000),
+    });
+    if (response.status === 404) throw new Error("MODULES_UNSUPPORTED");
+    const envelope = (await response
+      .json()
+      .catch(() => null)) as ApiResponse<DownloadModuleStatus> | null;
+    if (!response.ok)
+      throw new Error(envelope?.message || `HTTP ${response.status}`);
+    if (!envelope?.success || !Array.isArray(envelope.data?.modules))
+      throw new Error("MODULES_UNSUPPORTED");
+    return envelope.data;
   }
 
   async getURL() {

@@ -19,6 +19,7 @@ import { usePlatform } from "@/hooks/use-platform";
 import { useSessionStore } from "@/store/session";
 import { isWeb, tdApp } from "@/utils";
 import { SettingsFormProvider } from "./setting-fields";
+import { DownloadModulesCard } from "./download-modules-card";
 import { SettingsPromoCard } from "./settings-promo-card";
 import {
   BasicSettingsCard,
@@ -75,6 +76,7 @@ const SettingsCards = memo(function SettingsCards({
         <StableBasicSettingsCard />
         {!isWeb && visibleStep >= 2 ? <StableBrowserSettingsCard /> : null}
         {visibleStep >= (isWeb ? 2 : 3) ? <StableDownloadSettingsCard /> : null}
+        {visibleStep >= (isWeb ? 2 : 3) ? <DownloadModulesCard /> : null}
         {!isWeb && allSettingsVisible ? <StableOpenSourceCard /> : null}
       </div>
       <div className="flex min-w-0 flex-col gap-4">

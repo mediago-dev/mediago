@@ -311,6 +311,10 @@ if (!dependencyDirectory?.isDirectory()) {
   );
 }
 await fs.cp(localDepsDir, depsDir, { recursive: true, force: true });
+await fs.copyFile(
+  path.resolve(projectRoot, "packages/tooling/manifests/runtime-deps.json"),
+  path.join(depsDir, "runtime-deps.json"),
+);
 // Rebuild the external engine; copying its old release binary retains Go CVEs.
 execFileSync(
   "go",

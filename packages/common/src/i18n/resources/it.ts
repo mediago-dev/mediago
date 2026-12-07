@@ -1,4 +1,33 @@
 export const it = {
+  downloadModulesTitle: "Moduli di download",
+  moduleChecking: "Verifica in corso…",
+  moduleUpToDate: "Aggiornato",
+  moduleRateLimited: "Limite di richieste GitHub raggiunto. Riprova più tardi.",
+  moduleRateLimitedUntil:
+    "Limite di richieste GitHub raggiunto. Riprova dopo le {{time}}.",
+  douyinSessionRequired:
+    "Riapri il video di Douyin nel browser e avvia il download dalla sua pagina.",
+  douyinDetailsUnavailable:
+    "Douyin non ha restituito i dettagli del video con questa sessione del browser. Consulta la risposta del sito nel registro del download.",
+  moduleBundled: "Versione inclusa",
+  moduleManual: "Installazione manuale",
+  moduleRestore: "Ripristina la versione inclusa",
+  moduleVersionUnavailable: "Versione non disponibile",
+  moduleReadOnly:
+    "Su questo host puoi solo visualizzare le versioni dei moduli.",
+  modulePlatformUnavailable:
+    "Il progetto originale non offre un pacchetto per questa piattaforma.",
+  moduleMediaGoEngine: "Motore di download MediaGo",
+  moduleUpdateComplete: "Aggiornamento completato",
+  moduleUpdatePartial:
+    "Aggiornamento parzialmente completato. Controlla di nuovo gli aggiornamenti per riprovare.",
+  moduleUpdateFailed:
+    "Aggiornamento non riuscito. Controlla di nuovo gli aggiornamenti per riprovare.",
+  moduleDependencyCheckOnUpdate:
+    "Questa versione del server verifica le dipendenze quando installi un aggiornamento.",
+  moduleServerUpgrade:
+    "Aggiorna il server MediaGo per gestire i moduli di download.",
+  moduleInstallVersion: "Aggiorna alla {{version}}",
   taskProxyBilibiliHelp:
     "BBDown non può forzare una connessione diretta. Disattiva il proxy di sistema o usa yt-dlp per scaricare senza proxy.",
   downloadTarget: "Destinazione del download",
@@ -568,6 +597,8 @@ Se non puoi modificare direttamente le impostazioni, restituisci il frammento di
   creatingDownloadTasks: "Creazione…",
   confirmDownloadSources: "Conferma e crea",
   streamDiscoveryNoSources: "Nessun contenuto scaricabile trovato",
+  batchLinksWithoutSources:
+    "Nel modulo restano {{count}} link per cui non sono stati trovati contenuti scaricabili.",
   streamDiscoveryOpenSourceExtractHint:
     "Apri questo URL in 'Estrazione contenuti', completa l'accesso o l'interazione richiesta e scegli una risorsa.",
   streamDiscoveryWebUnavailableHint:

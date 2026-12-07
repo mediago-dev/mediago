@@ -1,6 +1,6 @@
 import {
   DownloadType,
-  inferDownloadType,
+  matchDownloadType,
   type DownloadTask,
 } from "@mediago/common";
 import {
@@ -24,12 +24,19 @@ export const DEFAULT_DOWNLOAD_FORM_VALUES: DownloadFormItem = {
   url: "",
 };
 
-export interface BatchDownloadRow {
+type DownloadInput = Pick<DownloadTask, "url" | "name" | "folder"> & {
+  batchLine?: string;
+};
+
+export interface BatchDownloadRow extends DownloadInput {
+  batchLine: string;
   folder: string;
   line: number;
-  name: string;
-  url: string;
   valid: boolean;
+}
+
+export interface DownloadSourceInspection extends DownloadInput {
+  mode: "smart" | "hls-only";
 }
 
 export function createDownloadFormValues(
@@ -50,18 +57,18 @@ export function createDownloadFormValues(
   };
 }
 
-export function resolveDownloadTaskType(
+function resolveDownloadTaskType(
   selectedType: DownloadFormType,
   url: string,
-): DownloadType {
-  if (selectedType === SMART_DOWNLOAD_TYPE) return inferDownloadType(url);
+): DownloadType | undefined {
+  if (selectedType === SMART_DOWNLOAD_TYPE) return matchDownloadType(url);
   if (
     selectedType !== DownloadType.youtube &&
     selectedType !== DownloadType.xiaohongshu
   ) {
     return selectedType;
   }
-  return inferDownloadType(url) === DownloadType.xiaohongshu
+  return matchDownloadType(url) === DownloadType.xiaohongshu
     ? DownloadType.xiaohongshu
     : DownloadType.youtube;
 }
@@ -83,6 +90,7 @@ export function parseBatchDownloadRows(text: string): BatchDownloadRow[] {
       const parts = value.split(/\s+/);
       const [url = "", name = "", folder = ""] = parts;
       return {
+        batchLine: value,
         folder,
         line,
         name,
@@ -92,24 +100,12 @@ export function parseBatchDownloadRows(text: string): BatchDownloadRow[] {
     });
 }
 
-export function buildBatchDownloadTasks(
-  rows: BatchDownloadRow[],
-  type: DownloadFormType,
-  headers?: string,
-): Omit<DownloadTask, "id">[] {
-  return rows.map(({ folder, name, url }) => ({
-    url,
-    name: name || "",
-    headers: headers || undefined,
-    type: resolveDownloadTaskType(type, url),
-    folder: folder || undefined,
-  }));
-}
-
-export function buildDownloadTasks(
+export function planDownloadSubmission(
   values: DownloadFormItem,
-  target = values.downloadTarget ?? "local",
-): Omit<DownloadTask, "id">[] {
+  target: "local" | "docker",
+  isEdit: boolean,
+  hlsValidationFailed = false,
+) {
   const proxy =
     target === "docker"
       ? {}
@@ -118,47 +114,47 @@ export function buildDownloadTasks(
           proxyUrl:
             values.proxyMode === "custom" ? values.proxyUrl?.trim() : "",
         };
-  if (values.batch) {
-    return buildBatchDownloadTasks(
-      parseBatchDownloadRows(values.batchList ?? ""),
-      values.type ?? SMART_DOWNLOAD_TYPE,
-      values.headers,
-    ).map((task) => ({ ...task, ...proxy }));
+  const selectedType = values.type ?? SMART_DOWNLOAD_TYPE;
+  const validateHls = selectedType === DownloadType.m3u8 && !values.batch;
+  const inputs: DownloadInput[] = values.batch
+    ? parseBatchDownloadRows(values.batchList ?? "")
+    : [
+        {
+          url: values.url ?? "",
+          name: values.name ?? "",
+          folder: values.folder,
+        },
+      ];
+  const tasks: Omit<DownloadTask, "id">[] = [];
+  const inspections: DownloadSourceInspection[] = [];
+  for (const { url, name, folder, batchLine } of inputs) {
+    const type = resolveDownloadTaskType(selectedType, url);
+    // A failed explicit HLS check takes precedence over the filename when
+    // the user switches to smart download from the validation dialog.
+    const needsDiscovery =
+      !type || (hlsValidationFailed && type === DownloadType.m3u8);
+    if (
+      !isEdit &&
+      /^https?:\/\//i.test(url.trim()) &&
+      (needsDiscovery || validateHls)
+    ) {
+      inspections.push({
+        url,
+        name,
+        folder,
+        batchLine,
+        mode: validateHls ? "hls-only" : "smart",
+      });
+    } else {
+      tasks.push({
+        ...proxy,
+        url,
+        name,
+        folder: values.batch ? folder || undefined : folder,
+        headers: values.batch ? values.headers || undefined : values.headers,
+        type: type ?? DownloadType.direct,
+      });
+    }
   }
-
-  const {
-    name = "",
-    url = "",
-    headers,
-    type = SMART_DOWNLOAD_TYPE,
-    folder,
-  } = values;
-  return [
-    {
-      ...proxy,
-      name,
-      url,
-      headers,
-      type: resolveDownloadTaskType(type, url),
-      folder,
-    },
-  ];
-}
-
-export type SmartSubmitMode = "smart" | "hls-only";
-
-export function resolveSmartSubmitMode(
-  values: DownloadFormItem,
-  isEdit: boolean,
-): SmartSubmitMode | undefined {
-  if (
-    isEdit ||
-    values.batch === true ||
-    !/^https?:\/\//i.test(values.url?.trim() ?? "")
-  ) {
-    return undefined;
-  }
-  if (values.type === SMART_DOWNLOAD_TYPE) return "smart";
-  if (values.type === DownloadType.m3u8) return "hls-only";
-  return undefined;
+  return { tasks, inspections };
 }

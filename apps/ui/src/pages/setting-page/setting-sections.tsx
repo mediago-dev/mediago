@@ -771,13 +771,15 @@ export const MoreSettingsCard = memo(function MoreSettingsCard({
   const updateAvailable = useSessionStore((state) => state.updateAvailable);
   const updateState = useSessionStore((state) => state.updateState);
   const updateBusy = ["checking", "downloading"].includes(updateState.status);
-  const updateActionLabel = updateState.portable
-    ? t("viewReleases")
-    : updateState.status === "checking"
+  const updateActionLabel = t(
+    updateState.portable ? "viewReleases" : "checkUpdate",
+  );
+  const updateStatusLabel =
+    updateState.status === "checking"
       ? t("checkingForUpdates")
       : updateState.status === "downloading"
         ? t("downloadingUpdate")
-        : t("checkUpdate");
+        : undefined;
 
   const copyApiKey = async () => {
     if (!apiKey) return;
@@ -848,7 +850,15 @@ export const MoreSettingsCard = memo(function MoreSettingsCard({
       )}
       <div className="mb-4 flex flex-col gap-3 py-4 @sm/settings:flex-row @sm/settings:items-center @sm/settings:justify-between">
         <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{t("currentVersion")}</p>
+          <p
+            className="truncate text-xs text-muted-foreground"
+            title={updateStatusLabel}
+          >
+            {t("currentVersion")}
+            <span role="status">
+              {updateStatusLabel && ` · ${updateStatusLabel}`}
+            </span>
+          </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <span className="text-xl font-semibold tabular-nums tracking-tight">
               {version}
@@ -868,10 +878,14 @@ export const MoreSettingsCard = memo(function MoreSettingsCard({
             className="w-full shrink-0 @sm/settings:w-auto"
             onClick={onCheckUpdate}
             disabled={updateBusy}
+            aria-busy={updateBusy}
           >
             <RefreshCw
+              aria-hidden="true"
               className={
-                updateState.status === "checking" ? "animate-spin" : undefined
+                updateBusy
+                  ? "animate-spin motion-reduce:animate-none"
+                  : undefined
               }
             />
             {updateActionLabel}

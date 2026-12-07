@@ -20,6 +20,10 @@ func DescribeDownloadFailure(err error) DownloadFailure {
 	var dependency *DependencyError
 	var network net.Error
 	switch {
+	case errors.Is(err, ErrDouyinSessionRequired):
+		return DownloadFailure{"douyin_session_required", ErrDouyinSessionRequired.Error(), false}
+	case errors.Is(err, ErrDouyinDetailsUnavailable):
+		return DownloadFailure{"douyin_details_unavailable", ErrDouyinDetailsUnavailable.Error(), false}
 	case errors.Is(err, ErrFFmpegMerge):
 		return DownloadFailure{"ffmpeg_merge_failed", "FFmpeg could not merge the downloaded streams. See the task log for details.", false}
 	case errors.Is(err, ErrResultPersistence):
@@ -40,6 +44,10 @@ func DescribeDownloadFailure(err error) DownloadFailure {
 // DownloadFailureFromCode restores only known, sanitized diagnostics from disk.
 func DownloadFailureFromCode(code string) DownloadFailure {
 	switch code {
+	case "douyin_session_required":
+		return DescribeDownloadFailure(ErrDouyinSessionRequired)
+	case "douyin_details_unavailable":
+		return DescribeDownloadFailure(ErrDouyinDetailsUnavailable)
 	case "ffmpeg_merge_failed":
 		return DescribeDownloadFailure(ErrFFmpegMerge)
 	case "result_persistence_failed":

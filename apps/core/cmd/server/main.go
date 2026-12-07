@@ -117,7 +117,7 @@ func runServer(rt *app.Runtime) error {
 				logger.Warnf("Could not remove the consumed authentication setup token file: %v", err)
 			}
 		},
-		FFmpegBin:           app.FFmpegBinPath(cfg),
+		Modules:             rt.Modules,
 		VideoRoot:           cfg.LocalDir,
 		ElectronBridgeToken: cfg.ElectronBridgeToken,
 		EnvPaths: handler.EnvPaths{

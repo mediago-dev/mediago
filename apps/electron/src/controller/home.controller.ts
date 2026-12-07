@@ -3,6 +3,7 @@ import {
   type BrowserStore,
   type BrowserTabsSnapshot,
   type Controller,
+  type DownloadModuleRequest,
   EnvPath,
   IPC,
 } from "@mediago/common";
@@ -113,6 +114,29 @@ export default class HomeController implements Controller {
   @handle(IPC.update.getState)
   getUpdateState() {
     return this.updater.getState();
+  }
+
+  @handle(IPC.downloadModules.request)
+  requestDownloadModules(
+    event: Electron.IpcMainInvokeEvent,
+    request: DownloadModuleRequest,
+  ) {
+    const frame = event.senderFrame;
+    if (
+      event.sender !== this.mainWindow.window?.webContents ||
+      frame !== event.sender.mainFrame ||
+      !frame
+    ) {
+      throw new Error(
+        "Download modules can only be managed from MediaGo settings",
+      );
+    }
+    const source = new URL(frame.url);
+    const app = new URL(this.mainWindow.url);
+    if (source.protocol !== app.protocol || source.host !== app.host) {
+      throw new Error("Invalid download module request origin");
+    }
+    return this.downloaderServer.requestDownloadModules(request);
   }
 
   @handle(IPC.update.check)
