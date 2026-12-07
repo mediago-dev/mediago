@@ -1,23 +1,22 @@
-import { provide } from "@inversifyjs/binding-decorators";
-import { type ContextMenuItem, type Controller, IPC } from "@mediago/common";
-import { handle } from "../core/decorators";
-import { TYPES } from "../types/symbols";
+import { type ContextMenuItem, IPC } from "@mediago/common";
 import {
-  type IpcMainEvent,
+  type IpcMainInvokeEvent,
   Menu,
   type MenuItem,
   type MenuItemConstructorOptions,
 } from "electron";
-import { injectable } from "inversify";
+import type { IpcRegistrar } from "../core/ipc";
 
-@injectable()
-@provide(TYPES.Controller)
-export default class ContextMenuController implements Controller {
-  @handle(IPC.contextMenu.show)
-  async show(
-    e: IpcMainEvent,
-    items: ContextMenuItem[],
-  ): Promise<string | null> {
+export default class ContextMenuController {
+  register(ipc: IpcRegistrar): void {
+    ipc.handleTrusted(
+      IPC.contextMenu.show,
+      (_event: IpcMainInvokeEvent, items: ContextMenuItem[]) =>
+        this.show(items),
+    );
+  }
+
+  async show(items: ContextMenuItem[]): Promise<string | null> {
     return new Promise((resolve) => {
       let resolved = false;
 

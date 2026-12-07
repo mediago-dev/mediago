@@ -1,12 +1,12 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import fs from "node:fs/promises";
 import path, { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readMacOSDevelopmentRuntimeManifest } from "@mediago/tooling/electron/macos-development-runtime";
 import { loadProfileEnv } from "@mediago/tooling/env";
 import electron from "electron";
-import { defineConfig } from "tsdown";
 import copy from "rollup-plugin-copy";
-import fs from "node:fs/promises";
+import { defineConfig } from "tsdown";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -16,7 +16,8 @@ const isDev = process.env.NODE_ENV === "development";
 const appRoot = path.resolve(projectRoot, "apps/electron/app");
 const packageJsonPath = path.resolve(appRoot, "package.json");
 const pkg = JSON.parse(await fs.readFile(packageJsonPath, "utf-8"));
-const rendererDevServerUrl = "http://localhost:8500/";
+const devHost = process.env.MEDIAGO_DEV_HOST || "127.0.0.1";
+const rendererDevServerUrl = `http://${devHost}:8500/`;
 
 async function resolveElectronExecutable(): Promise<string> {
   if (!isDev || process.platform !== "darwin") return String(electron);
@@ -28,7 +29,7 @@ async function resolveElectronExecutable(): Promise<string> {
     await fs.access(runtime.executablePath);
   } catch (error) {
     throw new Error(
-      "The signed macOS development runtime is missing. Start Electron through task dev:electron or task dev:all. " +
+      "The signed macOS development runtime is missing. Start Electron through one dev:electron or one dev. " +
         formatError(error),
     );
   }
@@ -83,14 +84,21 @@ export class ElectronApp {
       path.resolve(__dirname, "./build/index.js"),
     ];
 
-    this.process = spawn(electronExecutable, args);
+    const proc = spawn(electronExecutable, args);
+    this.process = proc;
 
-    this.process.stdout.on("data", (data) => {
+    proc.stdout.on("data", (data) => {
       process.stdout.write(String(data));
     });
 
-    this.process.stderr.on("data", (data) => {
+    proc.stderr.on("data", (data) => {
       process.stderr.write(String(data));
+    });
+
+    proc.once("exit", () => {
+      if (this.process === proc) {
+        this.process = null;
+      }
     });
   }
 
@@ -114,18 +122,50 @@ export class ElectronApp {
   }
 
   private killProcess() {
-    if (this.process?.pid) {
-      if (process.platform === "win32") {
-        process.kill(this.process.pid);
-      } else {
-        spawn("kill", ["-9", String(this.process.pid)]);
+    const proc = this.process;
+    if (!proc?.pid) return;
+    this.process = null;
+
+    if (process.platform === "win32") {
+      try {
+        proc.kill();
+      } catch {
+        // Already exited.
       }
-      this.process = null;
+      return;
     }
+
+    try {
+      proc.kill("SIGTERM");
+    } catch {
+      return;
+    }
+
+    const forceKillTimer = setTimeout(() => {
+      if (proc.exitCode === null && proc.signalCode === null) {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // Already exited.
+        }
+      }
+    }, 3_000);
+    forceKillTimer.unref?.();
+    proc.once("exit", () => clearTimeout(forceKillTimer));
   }
 }
 
 const app = new ElectronApp();
+
+if (isDev) {
+  const handleExit = (signal?: NodeJS.Signals) => {
+    app.kill();
+    if (signal) process.exit(0);
+  };
+  process.once("SIGINT", () => handleExit("SIGINT"));
+  process.once("SIGTERM", () => handleExit("SIGTERM"));
+  process.once("exit", () => handleExit());
+}
 
 export default defineConfig({
   outDir: "build",

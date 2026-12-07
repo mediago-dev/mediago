@@ -1,11 +1,10 @@
-import type { Conversion, Favorite, Video } from "./entities";
+import type { Conversion } from "./entities";
 import type {
   DownloadModuleRequest,
   DownloadModuleStatus,
 } from "./download-modules";
 export * from "./download-modules";
-
-export type Controller = Record<string | symbol, any>;
+export * from "./core-api";
 
 export type TaskProxyMode = "inherit" | "direct" | "custom";
 export interface DownloadProxySettings {
@@ -61,11 +60,6 @@ export enum DownloadStatus {
   Success = "success",
   Failed = "failed",
 }
-
-export type Task = {
-  id: number;
-  params: Omit<DownloadParams, "id" | "abortSignal" | "callback">;
-};
 
 export interface DownloadProgress {
   id: number;
@@ -134,20 +128,6 @@ export interface ShareIntentInput {
   warning?: ShareIntentWarning;
 }
 
-export interface DownloadParams {
-  id: number;
-  type: DownloadType;
-  url: string;
-  local: string;
-  name: string;
-  headers?: string;
-  abortSignal: AbortController;
-  proxy?: string;
-  deleteSegments?: boolean;
-  callback: (type: string, data: any) => void;
-  folder?: string;
-}
-
 export interface DownloadTaskWithFile extends DownloadTask {
   exists?: boolean;
   file?: string;
@@ -189,25 +169,6 @@ export enum AppLanguage {
   EN = "en",
   IT = "it",
   ZH_TW = "zh-TW",
-}
-
-export interface DownloadContext {
-  // Whether it is live
-  isLive: boolean;
-  // Download progress
-  percent: string;
-  // Download speed
-  speed: string;
-  // Ready
-  ready: boolean;
-}
-
-export interface ExecOptions {
-  binPath: string;
-  args: string[];
-  abortSignal: AbortController;
-  encoding?: string;
-  onMessage?: (ctx: DownloadContext, message: string) => void;
 }
 
 /**
@@ -427,9 +388,6 @@ export interface BrowserDeviceModePayload extends BrowserTabScopedPayload {
   isMobile: boolean;
 }
 
-/** @deprecated Use BrowserDeviceModePayload. */
-export type BrowserUserAgentPayload = BrowserDeviceModePayload;
-
 export interface BrowserNavigationPayload extends BrowserTabScopedPayload {
   url: string;
   title?: string;
@@ -458,57 +416,6 @@ export interface SetupAuthRequest {
 export interface IS_SETUP_RESPONSE {
   setuped: boolean;
   setupTokenRequired: boolean;
-}
-
-/**
- * Data/CRUD operations — routed to Go Core HTTP API.
- * Available in both Electron and web/server modes.
- */
-export interface GoApi {
-  getEnvPath(): Promise<EnvPath>;
-  getFavorites(): Promise<Favorite[]>;
-  addFavorite(
-    favorite: Omit<
-      Favorite,
-      "id" | "iconStatus" | "createdDate" | "updatedDate"
-    >,
-  ): Promise<Favorite>;
-  resolveFavoriteIcon(id: number): Promise<Favorite>;
-  removeFavorite(id: number): Promise<void>;
-  getAppStore(): Promise<AppStore>;
-  setAppStore(
-    key: keyof AppStore,
-    val: AppStore[keyof AppStore],
-  ): Promise<void>;
-  createDownloadTasks(
-    tasks: Omit<DownloadTask, "id">[],
-    startDownload?: boolean,
-  ): Promise<Video[]>;
-  getDownloadTasks(p: DownloadTaskPagination): Promise<DownloadTaskResponse>;
-  startDownload(vid: number): Promise<void>;
-  stopDownload(id: number): Promise<void>;
-  deleteDownloadTask(id: number): Promise<void>;
-  updateDownloadTask(
-    task: DownloadTask,
-    startDownload?: boolean,
-  ): Promise<void>;
-  getVideoFolders(): Promise<string[]>;
-  getDownloadLog(id: number): Promise<string>;
-  getConversions(pagination: ConversionPagination): Promise<ConversionResponse>;
-  addConversion(conversion: {
-    name: string;
-    path: string;
-    outputFormat: string;
-    quality: string;
-  }): Promise<Conversion>;
-  deleteConversion(id: number): Promise<void>;
-  startConversion(id: number): Promise<void>;
-  stopConversion(id: number): Promise<void>;
-  getPageTitle(url: string): Promise<string | undefined>;
-  setupAuth(req: SetupAuthRequest): Promise<void>;
-  signin(req: SetupAuthRequest): Promise<void>;
-  isSetup(): Promise<IS_SETUP_RESPONSE>;
-  openUrl(url: string): Promise<void>;
 }
 
 // ============================================================
@@ -660,9 +567,6 @@ export interface PlatformApi {
     openLogDirectory(): Promise<OpenUpdateLogsResult>;
     getDiagnosticInfo(): Promise<string>;
   };
-  on(channel: string, listener: (...args: unknown[]) => void): void;
-  off(channel: string, listener: (...args: unknown[]) => void): void;
+  on(channel: string, listener: (...args: unknown[]) => void): () => void;
+  off?(channel: string, listener: (...args: unknown[]) => void): void;
 }
-
-/** Combined API — backward compatible union of Go + Platform */
-export type MediaGoApi = GoApi & PlatformApi;

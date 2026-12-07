@@ -1,17 +1,15 @@
-import { provide } from "@inversifyjs/binding-decorators";
 import { type DownloadTask, IpcEvent } from "@mediago/common";
-import { WebContentsView } from "electron";
+import { shell, type WebContents, WebContentsView } from "electron";
 import isDev from "electron-is-dev";
-import { inject, injectable } from "inversify";
+import { isTrustedAppUrl } from "../core/window";
 import { defaultScheme, preloadUrl } from "../utils";
-import BrowserWindow from "../windows/browser.window";
-import MainWindow from "../windows/main.window";
-import ElectronLogger from "../vendor/ElectronLogger";
+import type ElectronLogger from "../vendor/ElectronLogger";
+import type BrowserWindow from "../windows/browser.window";
+import type MainWindow from "../windows/main.window";
 
-@injectable()
-@provide()
 export default class OverlayDialogService {
   private view: WebContentsView | null = null;
+  private attachedWindow: Electron.BrowserWindow | null = null;
   private visible = false;
   private ready = false;
   private pendingData: Omit<DownloadTask, "id">[] | null = null;
@@ -21,23 +19,41 @@ export default class OverlayDialogService {
     : `${defaultScheme}://index.html/download-dialog`;
 
   constructor(
-    @inject(MainWindow)
     private readonly mainWindow: MainWindow,
-    @inject(BrowserWindow)
     private readonly browserWindow: BrowserWindow,
-    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
   ) {}
+
+  getWebContents(): WebContents | null {
+    if (!this.view || this.view.webContents.isDestroyed()) return null;
+    return this.view.webContents;
+  }
 
   async init(): Promise<void> {
     this.view = new WebContentsView({
       webPreferences: {
         preload: preloadUrl,
         transparent: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
       },
     });
 
     this.view.setBackgroundColor("#00000000");
+
+    this.view.webContents.on("will-navigate", (event, targetUrl) => {
+      if (!isTrustedAppUrl(targetUrl)) {
+        event.preventDefault();
+      }
+    });
+    this.view.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) {
+        void shell.openExternal(url);
+      }
+      return { action: "deny" };
+    });
 
     this.view.webContents.on("dom-ready", () => {
       this.ready = true;
@@ -57,32 +73,46 @@ export default class OverlayDialogService {
     await this.view.webContents.loadURL(this.url);
   }
 
-  private get window() {
-    if (this.browserWindow.window) return this.browserWindow.window;
-    if (this.mainWindow.window) return this.mainWindow.window;
+  private get targetWindow(): Electron.BrowserWindow | null {
+    if (this.browserWindow.window && !this.browserWindow.window.isDestroyed()) {
+      return this.browserWindow.window;
+    }
+    if (this.mainWindow.window && !this.mainWindow.window.isDestroyed()) {
+      return this.mainWindow.window;
+    }
     return null;
   }
 
   show(data: Omit<DownloadTask, "id">[]): void {
-    if (!this.view || !this.window) {
+    const hostWindow = this.targetWindow;
+    if (!this.view || !hostWindow) {
       this.logger.error("[OverlayDialog] view or window not available");
       return;
     }
 
-    if (this.visible) return;
+    if (this.visible) {
+      if (this.attachedWindow && this.attachedWindow !== hostWindow) {
+        this.hide();
+      } else {
+        if (this.ready) {
+          this.view.webContents.send(IpcEvent.browser.showOverlayDialog, data);
+        } else {
+          this.pendingData = data;
+        }
+        return;
+      }
+    }
 
-    // Set bounds to cover the full window content area
-    const { width, height } = this.window.getContentBounds();
+    const { width, height } = hostWindow.getContentBounds();
     this.view.setBounds({ x: 0, y: 0, width, height });
 
-    // Add as topmost child view
-    this.window.contentView.addChildView(this.view);
+    hostWindow.contentView.addChildView(this.view);
+    this.attachedWindow = hostWindow;
     this.visible = true;
 
-    // Listen for resize to keep overlay in sync
-    this.window.on("resize", this.onResize);
+    hostWindow.on("resize", this.onResize);
+    hostWindow.once("closed", this.onAttachedWindowClosed);
 
-    // Send data to the overlay renderer
     if (this.ready) {
       this.view.webContents.send(IpcEvent.browser.showOverlayDialog, data);
     } else {
@@ -91,16 +121,44 @@ export default class OverlayDialogService {
   }
 
   hide(): void {
-    if (!this.view || !this.window || !this.visible) return;
+    if (!this.view || !this.visible) return;
 
-    this.window.contentView.removeChildView(this.view);
+    const hostWindow = this.attachedWindow;
+    this.attachedWindow = null;
     this.visible = false;
-    this.window.removeListener("resize", this.onResize);
+
+    if (hostWindow && !hostWindow.isDestroyed()) {
+      hostWindow.removeListener("resize", this.onResize);
+      hostWindow.removeListener("closed", this.onAttachedWindowClosed);
+      hostWindow.contentView.removeChildView(this.view);
+    }
   }
 
-  private onResize = () => {
-    if (!this.view || !this.window || !this.visible) return;
-    const { width, height } = this.window.getContentBounds();
+  destroy(): void {
+    this.hide();
+    if (this.view && !this.view.webContents.isDestroyed()) {
+      this.view.webContents.close();
+    }
+    this.view = null;
+    this.ready = false;
+    this.pendingData = null;
+  }
+
+  private readonly onResize = () => {
+    if (
+      !this.view ||
+      !this.attachedWindow ||
+      this.attachedWindow.isDestroyed() ||
+      !this.visible
+    ) {
+      return;
+    }
+    const { width, height } = this.attachedWindow.getContentBounds();
     this.view.setBounds({ x: 0, y: 0, width, height });
+  };
+
+  private readonly onAttachedWindowClosed = () => {
+    this.attachedWindow = null;
+    this.visible = false;
   };
 }

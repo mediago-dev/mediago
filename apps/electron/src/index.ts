@@ -1,11 +1,8 @@
-import "reflect-metadata";
-import { buildProviderModule } from "@inversifyjs/binding-decorators";
+import path from "node:path";
 import { app, protocol } from "electron";
-import { Container } from "inversify";
-import ElectronApp from "./app";
+import ElectronApp, { createElectronApp } from "./app";
 import { registerGracefulQuit } from "./lifecycle";
 import { defaultScheme, noop } from "./utils";
-import path from "node:path";
 
 if (process.env.PORTABLE_EXECUTABLE_DIR) {
   app.setPath(
@@ -13,10 +10,6 @@ if (process.env.PORTABLE_EXECUTABLE_DIR) {
     path.join(process.env.PORTABLE_EXECUTABLE_DIR, "data"),
   );
 }
-
-const container = new Container({
-  defaultScope: "Singleton",
-});
 
 const gotTheLock = app.requestSingleInstanceLock();
 let mediagoApp: ElectronApp | null = null;
@@ -47,20 +40,20 @@ registerGracefulQuit(
   (error) => console.error("Electron shutdown failed", error),
 );
 
-if (process.defaultApp) {
-  if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient(defaultScheme, process.execPath, [
-      path.resolve(process.argv[1]),
-    ]);
-  }
-} else {
-  app.setAsDefaultProtocolClient(defaultScheme);
-}
-
 const start = async (): Promise<void> => {
   if (!gotTheLock) {
     app.quit();
     return;
+  }
+
+  if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient(defaultScheme, process.execPath, [
+        path.resolve(process.argv[1]),
+      ]);
+    }
+  } else {
+    app.setAsDefaultProtocolClient(defaultScheme);
   }
 
   protocol.registerSchemesAsPrivileged([
@@ -73,8 +66,7 @@ const start = async (): Promise<void> => {
     },
   ]);
   await app.whenReady();
-  await container.load(buildProviderModule());
-  const initializedApp = container.get(ElectronApp);
+  const initializedApp = createElectronApp();
   mediagoApp = initializedApp;
   pendingCommandLines
     .splice(0)

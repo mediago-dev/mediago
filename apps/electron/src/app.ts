@@ -1,7 +1,5 @@
 import { resolve } from "node:path";
-import { provide } from "@inversifyjs/binding-decorators";
-import { i18n } from "./core/i18n";
-import { DownloaderServer } from "./services/downloader.server";
+import { AppTheme, IpcEvent, resolveAppLanguage } from "@mediago/common";
 import {
   app,
   type Input,
@@ -11,68 +9,179 @@ import {
   Tray,
   type WebContents,
 } from "electron";
-import { inject, injectable } from "inversify";
 import TrayIcon from "../assets/tray.ico";
 import TrayIconPng from "../assets/tray.png";
 import TrayIconPng2x from "../assets/tray@2x.png";
 import TrayTemplate from "../assets/trayTemplate.png";
 import TrayTemplate2x from "../assets/trayTemplate@2x.png";
-import ProtocolService from "./core/protocol";
-import ElectronRouter from "./core/router";
 import { db, isMac, logDir } from "./constants";
-import ElectronDevtools from "./vendor/ElectronDevtools";
-import ElectronUpdater from "./vendor/ElectronUpdater";
-import GoConfigCache from "./services/go-config-cache";
-import OverlayDialogService from "./services/overlay-dialog.service";
-import BrowserTabManagerService from "./services/browser-tab-manager.service";
-import BrowserWindowService from "./windows/browser.window";
-import MainWindow from "./windows/main.window";
-import "./controller";
-import ElectronLogger from "./vendor/ElectronLogger";
-import { AppTheme, IpcEvent, resolveAppLanguage } from "@mediago/common";
+import AnalyticsController from "./controller/analytics.controller";
+import CLIController from "./controller/cli.controller";
+import ContextMenuController from "./controller/context-menu.controller";
+import DialogController from "./controller/dialog.controller";
+import HomeController from "./controller/home.controller";
+import ShellController from "./controller/shell.controller";
+import WebviewController from "./controller/webview.controller";
 import { installApplicationMenu as installNativeApplicationMenu } from "./core/application-menu";
-import ShareIntentService from "./services/share-intent.service";
+import { i18n } from "./core/i18n";
+import { createIpcRegistrar } from "./core/ipc";
+import ProtocolService from "./core/protocol";
 import { getPreferredSystemLanguage } from "./core/system-language";
 import { getBrowserRefreshShortcut } from "./services/browser-refresh-shortcut";
+import BrowserTabManagerService from "./services/browser-tab-manager.service";
+import { CLIInstaller } from "./services/cli-installer";
+import { DiscoveryExecutorService } from "./services/discovery-executor.service";
+import { DownloaderServer } from "./services/downloader.server";
+import GoConfigCache from "./services/go-config-cache";
+import OverlayDialogService from "./services/overlay-dialog.service";
+import ShareIntentService from "./services/share-intent.service";
+import { SniffingHelper } from "./services/sniffing-helper.service";
+import ElectronDevtools from "./vendor/ElectronDevtools";
+import ElectronLogger from "./vendor/ElectronLogger";
+import ElectronStore from "./vendor/ElectronStore";
+import ElectronUpdater from "./vendor/ElectronUpdater";
+import BrowserWindowService from "./windows/browser.window";
+import MainWindow from "./windows/main.window";
 
-@injectable()
-@provide()
+export interface ElectronAppDeps {
+  mainWindow: MainWindow;
+  browserWindow: BrowserWindowService;
+  protocol: ProtocolService;
+  updater: ElectronUpdater;
+  devTools: ElectronDevtools;
+  downloaderServer: DownloaderServer;
+  browserTabs: BrowserTabManagerService;
+  overlayDialogService: OverlayDialogService;
+  configCache: GoConfigCache;
+  logger: ElectronLogger;
+  shareIntentService: ShareIntentService;
+  controllers: Array<{
+    register(ipc: ReturnType<typeof createIpcRegistrar>): void;
+  }>;
+}
+
+export function createElectronApp(): ElectronApp {
+  const logger = new ElectronLogger();
+  const store = new ElectronStore();
+  const configCache = new GoConfigCache();
+  const protocol = new ProtocolService();
+  const devTools = new ElectronDevtools(logger);
+  const shareIntentService = new ShareIntentService();
+  const discoveryExecutor = new DiscoveryExecutorService();
+  const downloaderServer = new DownloaderServer(logger, discoveryExecutor);
+  const mainWindow = new MainWindow(
+    logger,
+    store,
+    configCache,
+    downloaderServer,
+  );
+  const browserWindow = new BrowserWindowService(store, configCache);
+  const updater = new ElectronUpdater(logger, mainWindow);
+  const overlayDialogService = new OverlayDialogService(
+    mainWindow,
+    browserWindow,
+    logger,
+  );
+  const sniffingHelper = new SniffingHelper(logger, downloaderServer);
+  const browserTabs = new BrowserTabManagerService(
+    mainWindow,
+    logger,
+    browserWindow,
+    configCache,
+    sniffingHelper,
+    discoveryExecutor,
+  );
+  const cliInstaller = new CLIInstaller();
+
+  const controllers = [
+    new AnalyticsController(),
+    new CLIController(cliInstaller),
+    new ContextMenuController(),
+    new DialogController(mainWindow),
+    new HomeController(
+      mainWindow,
+      browserWindow,
+      updater,
+      downloaderServer,
+      shareIntentService,
+      browserTabs,
+    ),
+    new ShellController(),
+    new WebviewController(browserTabs, sniffingHelper, overlayDialogService),
+  ];
+
+  return new ElectronApp({
+    mainWindow,
+    browserWindow,
+    protocol,
+    updater,
+    devTools,
+    downloaderServer,
+    browserTabs,
+    overlayDialogService,
+    configCache,
+    logger,
+    shareIntentService,
+    controllers,
+  });
+}
+
 export default class ElectronApp {
   private tray?: Tray;
   private externalPresentationPending = false;
   private readonly shortcutBoundContents = new WeakSet<WebContents>();
 
-  constructor(
-    @inject(MainWindow)
-    private readonly mainWindow: MainWindow,
-    @inject(ProtocolService)
-    private readonly protocol: ProtocolService,
-    @inject(ElectronUpdater)
-    private readonly updater: ElectronUpdater,
-    @inject(ElectronRouter)
-    private readonly router: ElectronRouter,
-    @inject(ElectronDevtools)
-    private readonly devTools: ElectronDevtools,
-    @inject(DownloaderServer)
-    private readonly downloaderServer: DownloaderServer,
-    @inject(BrowserTabManagerService)
-    private readonly browserTabs: BrowserTabManagerService,
-    @inject(OverlayDialogService)
-    private readonly overlayDialogService: OverlayDialogService,
-    @inject(GoConfigCache)
-    private readonly configCache: GoConfigCache,
-    @inject(BrowserWindowService)
-    private readonly browserWindow: BrowserWindowService,
-    @inject(ElectronLogger)
-    private readonly logger: ElectronLogger,
-    @inject(ShareIntentService)
-    private readonly shareIntentService: ShareIntentService,
-  ) {}
+  private readonly mainWindow: MainWindow;
+  private readonly browserWindow: BrowserWindowService;
+  private readonly protocol: ProtocolService;
+  private readonly updater: ElectronUpdater;
+  private readonly devTools: ElectronDevtools;
+  private readonly downloaderServer: DownloaderServer;
+  private readonly browserTabs: BrowserTabManagerService;
+  private readonly overlayDialogService: OverlayDialogService;
+  private readonly configCache: GoConfigCache;
+  private readonly logger: ElectronLogger;
+  private readonly shareIntentService: ShareIntentService;
+  private readonly controllers: ElectronAppDeps["controllers"];
+
+  constructor(deps: ElectronAppDeps) {
+    this.mainWindow = deps.mainWindow;
+    this.browserWindow = deps.browserWindow;
+    this.protocol = deps.protocol;
+    this.updater = deps.updater;
+    this.devTools = deps.devTools;
+    this.downloaderServer = deps.downloaderServer;
+    this.browserTabs = deps.browserTabs;
+    this.overlayDialogService = deps.overlayDialogService;
+    this.configCache = deps.configCache;
+    this.logger = deps.logger;
+    this.shareIntentService = deps.shareIntentService;
+    this.controllers = deps.controllers;
+  }
+
+  private registerIpcHandlers(): void {
+    const ipc = createIpcRegistrar({
+      logger: this.logger,
+      getTrustedWebContents: () => [
+        this.mainWindow.window?.webContents,
+        this.browserWindow.window?.webContents,
+        this.overlayDialogService.getWebContents(),
+      ],
+      isUserBrowserWebContents: (sender) =>
+        this.browserTabs.isUserWebContents(sender),
+    });
+
+    for (const controller of this.controllers) {
+      controller.register(ipc);
+    }
+  }
 
   private async serviceInit(): Promise<void> {
     this.mainWindow.init();
     this.bindMainWindowBrowserShortcuts();
-    this.overlayDialogService.init();
+    void this.overlayDialogService.init().catch((err) => {
+      this.logger.error("[OverlayDialog] Failed to initialize:", err);
+    });
     this.browserTabs.reparentActiveView();
   }
 
@@ -98,6 +207,7 @@ export default class ElectronApp {
       event.preventDefault();
     });
   }
+
   handleExternalCommandLine(
     commandLine: readonly string[],
     present = true,
@@ -137,15 +247,14 @@ export default class ElectronApp {
   }
 
   private async vendorInit() {
-    this.devTools.init();
+    await this.devTools.init();
   }
 
   async init(): Promise<void> {
     this.protocol.create();
-    this.router.init();
+    this.registerIpcHandlers();
     this.installApplicationMenu();
 
-    // 1. Show the window immediately — must happen regardless of backend status
     await this.vendorInit();
 
     app.on("activate", (_event, hasVisibleWindows) => {
@@ -169,77 +278,78 @@ export default class ElectronApp {
       this.refreshTrayMenu();
     });
 
-    // 2. Start Go download service in the background; errors are non-fatal
+    // Start Go download service; errors are non-fatal so UI can still surface them.
     let updaterConfig = { allowBeta: false, autoUpgrade: true };
     try {
       await this.downloaderServer.start({
-        logDir: logDir,
+        logDir,
         dbPath: db,
       });
 
-      // 3. Read config from Go (single source of truth) and seed cache
       const client = this.downloaderServer.getClient();
       const { data: config } = await client.getConfig();
-      this.configCache.seed(config as any);
-      if (config.blockAds) {
-        this.browserTabs.setBlocking(true);
-      }
+      this.configCache.seed(config);
       updaterConfig = {
         allowBeta: Boolean(config.allowBeta),
         autoUpgrade: config.autoUpgrade !== false,
       };
 
-      // 4. Apply initial config
       nativeTheme.themeSource = (config.theme || "system") as AppTheme;
-      i18n.changeLanguage(
+      void i18n.changeLanguage(
         resolveAppLanguage(config.language, getPreferredSystemLanguage()),
       );
     } catch (err) {
       this.logger.error("[ElectronApp] Failed to start Go core service:", err);
     }
 
+    // Initialize browser tabs AFTER configCache is seeded so privacy/proxy/blockAds apply immediately.
+    this.browserTabs.init();
     this.updater.init(updaterConfig);
 
-    // 5. Listen for Go config changes → update cache + platform side effects + IPC to UI
+    // Forward Go config changes → cache + platform side effects + UI windows.
     this.downloaderServer.on(
       "config-changed",
       (key: string, value: unknown) => {
         this.configCache.update(key, value);
 
-        // Forward to UI windows
         this.mainWindow.send("config:changed", { key, value });
         this.browserWindow.send("config:changed", { key, value });
 
-        // Platform side effects
-        const handlers: Record<string, (v: any) => void> = {
+        const handlers: Record<string, (v: unknown) => void> = {
           theme: (v) => {
-            nativeTheme.themeSource = v;
+            nativeTheme.themeSource = v as AppTheme;
           },
           useProxy: (v) => {
-            this.browserTabs.setProxy(v, this.configCache.get("proxy"));
+            this.browserTabs.setProxy(
+              Boolean(v),
+              this.configCache.get("proxy"),
+            );
           },
           proxy: (v) => {
-            this.browserTabs.setProxy(this.configCache.get("useProxy"), v);
+            this.browserTabs.setProxy(
+              Boolean(this.configCache.get("useProxy")),
+              String(v ?? ""),
+            );
           },
           blockAds: (v) => {
-            this.browserTabs.setBlocking(v);
+            this.browserTabs.setBlocking(Boolean(v));
           },
           privacy: (v) => {
-            this.browserTabs.setDefaultSession(v);
+            this.browserTabs.setDefaultSession(Boolean(v));
           },
           language: (v) => {
-            i18n.changeLanguage(
+            void i18n.changeLanguage(
               resolveAppLanguage(v as string, getPreferredSystemLanguage()),
             );
           },
           allowBeta: (v) => {
-            this.updater.changeAllowBeta(v);
+            this.updater.changeAllowBeta(Boolean(v));
           },
           autoUpgrade: (v) => {
-            this.updater.changeAutoUpgrade(v);
+            this.updater.changeAutoUpgrade(Boolean(v));
           },
           audioMuted: (v) => {
-            this.browserTabs.setAudioMuted(v);
+            this.browserTabs.setAudioMuted(Boolean(v));
           },
         };
         handlers[key]?.(value);
@@ -251,6 +361,8 @@ export default class ElectronApp {
   }
 
   async shutdown(): Promise<void> {
+    this.updater.destroy();
+    this.overlayDialogService.destroy();
     this.browserTabs.destroy();
     await this.downloaderServer.stop();
   }

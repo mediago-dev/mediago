@@ -1,5 +1,4 @@
-import type { SourceInspection } from "@mediago/core-sdk";
-import type { HLSMediaInfo } from "@mediago/common";
+import type { HLSMediaInfo, SourceInspection } from "@mediago/common";
 
 export function formattedHeadersToArray(headers?: string): string[] {
   if (!headers) return [];

@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.app.json",
   "compilerOptions": {
     "rootDir": "./src",
-    "outDir": "./dist",
+    "outDir": "./build",
     "declaration": true,
     "declarationMap": true,
     "target": "ES2022",
@@ -15,5 +15,5 @@
     "types": ["node", "electron"]
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "exclude": ["node_modules", "build"]
 }

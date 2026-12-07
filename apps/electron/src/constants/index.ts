@@ -19,16 +19,14 @@ if (!process.env.APP_NAME) {
 }
 
 export const appName = process.env.APP_NAME;
-export const workspace = resolve(appData, appName);
+// Keep portable builds self-contained inside PORTABLE_EXECUTABLE_DIR/data.
+export const workspace = process.env.PORTABLE_EXECUTABLE_DIR
+  ? resolve(process.env.PORTABLE_EXECUTABLE_DIR, "data")
+  : resolve(appData, appName);
 export const defaultScheme = appName;
-export const PERSIST_MEDIAGO = "persist:mediago";
 export const PERSIST_WEBVIEW = "persist:webview";
 export const PRIVACY_WEBVIEW = "webview";
 export const db = resolve(workspace, "app.db");
 export const logDir = resolve(workspace, "logs");
 
-// Keep the mobile override aligned with Electron's bundled Chromium instead of
-// pinning an increasingly unsupported browser version. Desktop browsing also
-// uses this Chromium version, with Electron's product token removed by the tab
-// manager so sites identify it as a Chromium browser.
 export const mobileUA = `Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Mobile Safari/537.36`;

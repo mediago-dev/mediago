@@ -446,7 +446,7 @@ export const it = {
   videoDownloadSuccess: "{{name}} - scaricato",
   videoDownloadFailed: "{{name}} - download fallito",
   showMainWindow: "Visualizza finestra principale MediaGo",
-  exitApp: "Esci da {{applicationName}}",
+  exitApp: "Esci",
   applicationMenu: {
     about: "Informazioni su {{applicationName}}",
     services: "Servizi",

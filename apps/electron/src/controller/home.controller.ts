@@ -1,45 +1,74 @@
-import { provide } from "@inversifyjs/binding-decorators";
 import {
   type BrowserStore,
   type BrowserTabsSnapshot,
-  type Controller,
   type DownloadModuleRequest,
-  EnvPath,
+  type EnvPath,
   IPC,
 } from "@mediago/common";
-import { handle } from "../core/decorators";
-import { DownloaderServer } from "../services/downloader.server";
-import { TYPES } from "../types/symbols";
-import { type IpcMainEvent } from "electron";
-import { inject, injectable } from "inversify";
+import type { IpcMainInvokeEvent } from "electron";
+import type { IpcRegistrar } from "../core/ipc";
+import { getPreferredSystemLanguage } from "../core/system-language";
+import type BrowserTabManagerService from "../services/browser-tab-manager.service";
+import type { DownloaderServer } from "../services/downloader.server";
+import type ShareIntentService from "../services/share-intent.service";
 import { exePath, workspace } from "../utils";
 import { resolveExtensionDir } from "../utils/binaryResolver";
-import ElectronUpdater from "../vendor/ElectronUpdater";
-import BrowserWindow from "../windows/browser.window";
-import MainWindow from "../windows/main.window";
-import ShareIntentService from "../services/share-intent.service";
-import { getPreferredSystemLanguage } from "../core/system-language";
-import BrowserTabManagerService from "../services/browser-tab-manager.service";
+import type ElectronUpdater from "../vendor/ElectronUpdater";
+import type BrowserWindow from "../windows/browser.window";
+import type MainWindow from "../windows/main.window";
 
-@injectable()
-@provide(TYPES.Controller)
-export default class HomeController implements Controller {
+export default class HomeController {
   constructor(
-    @inject(MainWindow)
     private readonly mainWindow: MainWindow,
-    @inject(BrowserWindow)
     private readonly browserWindow: BrowserWindow,
-    @inject(ElectronUpdater)
     private readonly updater: ElectronUpdater,
-    @inject(DownloaderServer)
     private readonly downloaderServer: DownloaderServer,
-    @inject(ShareIntentService)
     private readonly shareIntentService: ShareIntentService,
-    @inject(BrowserTabManagerService)
     private readonly tabs: BrowserTabManagerService,
   ) {}
 
-  @handle(IPC.app.getEnvPath)
+  register(ipc: IpcRegistrar): void {
+    ipc.handleTrusted(IPC.app.getEnvPath, () => this.getEnvPath());
+    ipc.handleTrusted(IPC.app.getExtensionDir, () => this.getExtensionDir());
+    ipc.handleTrusted(IPC.app.getPreferredSystemLanguage, () =>
+      this.getPreferredSystemLanguage(),
+    );
+    ipc.handleTrusted(IPC.app.showBrowserWindow, () =>
+      this.showBrowserWindow(),
+    );
+    ipc.handleTrusted(
+      IPC.app.combineToHomePage,
+      (
+        _event: IpcMainInvokeEvent,
+        state?: BrowserTabsSnapshot | BrowserStore,
+      ) => this.combineToHomePage(state),
+    );
+    ipc.handleTrusted(IPC.app.getSharedState, () => this.getSharedState());
+    ipc.handleTrusted(
+      IPC.app.setSharedState,
+      (_event: IpcMainInvokeEvent, state: unknown) =>
+        this.setSharedState(state),
+    );
+    ipc.handleTrusted(IPC.app.drainShareIntents, () =>
+      this.drainShareIntents(),
+    );
+    ipc.handleTrusted(
+      IPC.downloadModules.request,
+      (event: IpcMainInvokeEvent, request: DownloadModuleRequest) =>
+        this.requestDownloadModules(event, request),
+    );
+    ipc.handleTrusted(IPC.update.getState, () => this.getUpdateState());
+    ipc.handleTrusted(IPC.update.check, () => this.checkUpdate());
+    ipc.handleTrusted(IPC.update.startDownload, () => this.startUpdate());
+    ipc.handleTrusted(IPC.update.install, () => this.installUpdate());
+    ipc.handleTrusted(IPC.update.openLogDirectory, () =>
+      this.openUpdateLogDirectory(),
+    );
+    ipc.handleTrusted(IPC.update.getDiagnosticInfo, () =>
+      this.getUpdateDiagnosticInfo(),
+    );
+  }
+
   async getEnvPath(): Promise<EnvPath> {
     const client = this.downloaderServer.getClient();
     const { data: config } = await client.getConfig();
@@ -47,7 +76,7 @@ export default class HomeController implements Controller {
     return {
       binPath: exePath,
       dbPath: "",
-      workspace: workspace,
+      workspace,
       platform: process.platform,
       local: config.local,
       playerUrl: coreUrl ? `${coreUrl}/player/` : "",
@@ -55,39 +84,24 @@ export default class HomeController implements Controller {
     };
   }
 
-  /**
-   * Path to the bundled MediaGo browser-extension directory.
-   *
-   * The UI pairs this with the generic `shell.open()` IPC — no
-   * dedicated "open extension dir" action is needed, we just return
-   * the path and let the renderer treat it like any other folder
-   * shortcut (configDir / binDir / localDir). In dev this resolves to
-   * `packages/mediago-extension/dist/` inside the monorepo; in prod
-   * it's `resources/extension/` inside the installer.
-   */
-  @handle(IPC.app.getExtensionDir)
   async getExtensionDir(): Promise<string> {
     return resolveExtensionDir().extensionDir;
   }
 
-  @handle(IPC.app.getPreferredSystemLanguage)
   getPreferredSystemLanguage(): string {
     return getPreferredSystemLanguage();
   }
 
-  @handle(IPC.app.showBrowserWindow)
-  async showBrowserWindow() {
+  async showBrowserWindow(): Promise<void> {
     const client = this.downloaderServer.getClient();
     await client.setConfigKey("openInNewWindow", true);
     this.browserWindow.showWindow();
     this.tabs.reparentActiveView();
   }
 
-  @handle(IPC.app.combineToHomePage)
   async combineToHomePage(
-    _event: IpcMainEvent,
     state?: BrowserTabsSnapshot | BrowserStore,
-  ) {
+  ): Promise<void> {
     if (isTabsSnapshot(state)) this.tabs.restoreSnapshot(state);
     this.browserWindow.hideWindow();
     const client = this.downloaderServer.getClient();
@@ -95,71 +109,52 @@ export default class HomeController implements Controller {
     this.tabs.reparentActiveView();
   }
 
-  @handle(IPC.app.getSharedState)
   getSharedState(): BrowserTabsSnapshot {
     return this.tabs.getSnapshot();
   }
 
-  @handle(IPC.app.setSharedState)
-  setSharedState(_event: IpcMainEvent, state: unknown): BrowserTabsSnapshot {
+  setSharedState(state: unknown): BrowserTabsSnapshot {
     return isTabsSnapshot(state)
       ? this.tabs.restoreSnapshot(state)
       : this.tabs.getSnapshot();
   }
 
-  @handle(IPC.app.drainShareIntents)
   drainShareIntents() {
     return this.shareIntentService.drain();
   }
-  @handle(IPC.update.getState)
+
   getUpdateState() {
     return this.updater.getState();
   }
 
-  @handle(IPC.downloadModules.request)
   requestDownloadModules(
-    event: Electron.IpcMainInvokeEvent,
+    event: IpcMainInvokeEvent,
     request: DownloadModuleRequest,
   ) {
-    const frame = event.senderFrame;
-    if (
-      event.sender !== this.mainWindow.window?.webContents ||
-      frame !== event.sender.mainFrame ||
-      !frame
-    ) {
+    if (event.sender !== this.mainWindow.window?.webContents) {
       throw new Error(
         "Download modules can only be managed from MediaGo settings",
       );
     }
-    const source = new URL(frame.url);
-    const app = new URL(this.mainWindow.url);
-    if (source.protocol !== app.protocol || source.host !== app.host) {
-      throw new Error("Invalid download module request origin");
-    }
     return this.downloaderServer.requestDownloadModules(request);
   }
 
-  @handle(IPC.update.check)
   checkUpdate() {
     return this.updater.manualUpdate();
   }
 
-  @handle(IPC.update.startDownload)
   startUpdate() {
     return this.updater.startDownload();
   }
 
-  @handle(IPC.update.install)
   installUpdate() {
     return this.updater.install();
   }
 
-  @handle(IPC.update.openLogDirectory)
   openUpdateLogDirectory() {
     return this.updater.openLogDirectory();
   }
 
-  @handle(IPC.update.getDiagnosticInfo)
   getUpdateDiagnosticInfo() {
     return this.updater.getDiagnosticInfo();
   }
