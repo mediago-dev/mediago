@@ -95,6 +95,11 @@ func GetPageTitleWithContext(ctx context.Context, pageURL string, fallback strin
 	return fallback
 }
 
+// HasVideoExtension reports whether path ends with a recognized media extension.
+func HasVideoExtension(path string) bool {
+	return hasVideoExtension(path)
+}
+
 func hasVideoExtension(path string) bool {
 	_, ok := videoExtensionSet[strings.ToLower(filepath.Ext(path))]
 	return ok

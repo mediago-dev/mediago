@@ -20,6 +20,24 @@ func New(dbPath string) (*Database, error) {
 		return nil, err
 	}
 
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	// Serialize SQLite writes through a single pooled connection and enable WAL
+	// + busy timeout so concurrent goroutines do not fail with SQLITE_BUSY.
+	sqlDB.SetMaxOpenConns(1)
+	for _, pragma := range []string{
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA foreign_keys=ON",
+	} {
+		if err := db.Exec(pragma).Error; err != nil {
+			_ = sqlDB.Close()
+			return nil, err
+		}
+	}
+
 	// SQLite table rebuilds can fail when GORM adds a new NOT NULL column to
 	// the legacy video table. Migrate that existing table explicitly and avoid
 	// asking AutoMigrate to rebuild it. New databases still receive the full
@@ -59,6 +77,14 @@ func New(dbPath string) (*Database, error) {
 
 	// Migrate legacy "watting" status to "pending"
 	if err := db.Exec(`UPDATE video SET status = 'pending' WHERE status = 'watting'`).Error; err != nil {
+		return nil, err
+	}
+
+	// Reset tasks left in active/queued states after an abrupt process exit.
+	if err := db.Exec(`UPDATE video SET status = 'stopped' WHERE status IN ('downloading', 'pending')`).Error; err != nil {
+		return nil, err
+	}
+	if err := db.Exec(`UPDATE conversion SET status = 'failed', error = 'interrupted by server restart' WHERE status = 'converting'`).Error; err != nil {
 		return nil, err
 	}
 

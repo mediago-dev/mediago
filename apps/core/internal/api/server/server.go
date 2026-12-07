@@ -2,8 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io/fs"
+	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"caorushizi.cn/mediago/assets"
 	"caorushizi.cn/mediago/internal/api/handler"
@@ -50,8 +55,9 @@ type Server struct {
 	favoriteHandler   *handler.FavoriteHandler
 	conversionHandler *handler.ConversionHandler
 
-	// Download task service (used by queue callbacks to update database state)
-	downloadService *service.DownloadTaskService
+	// Download & conversion services
+	downloadService   *service.DownloadTaskService
+	conversionService *service.ConversionService
 
 	// Video player handler (available when video-root is configured)
 	videoHandler *video.Handler
@@ -65,8 +71,44 @@ type Options struct {
 	FFmpegBin           string
 	Modules             *modules.Manager
 	VideoRoot           string
+	GetLocalDir         func() string
 	EnvPaths            handler.EnvPaths
 	ElectronBridgeToken string
+}
+
+func isAllowedCORSOrigin(origin string) bool {
+	if origin == "" {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	switch scheme {
+	case "chrome-extension", "moz-extension", "safari-web-extension":
+		return true
+	case "http", "https":
+		host := strings.ToLower(parsed.Hostname())
+		return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	default:
+		// Electron custom app scheme (e.g. mediago-community://index.html)
+		return strings.HasPrefix(scheme, "mediago")
+	}
+}
+
+func redactedLogPath(rawPath string) string {
+	parsed, err := url.ParseRequestURI(rawPath)
+	if err != nil {
+		return rawPath
+	}
+	q := parsed.Query()
+	if q.Has("token") {
+		q.Set("token", "[REDACTED]")
+		parsed.RawQuery = q.Encode()
+		return parsed.RequestURI()
+	}
+	return rawPath
 }
 
 // New creates an HTTP server instance.
@@ -77,13 +119,25 @@ func New(queue *core.TaskQueue, logs *tasklog.Manager, database *db.Database, co
 	}
 
 	engine := gin.New()
-	engine.Use(gin.Logger(), gin.Recovery())
+	engine.Use(gin.LoggerWithFormatter(func(param gin.LogFormatterParams) string {
+		return fmt.Sprintf("[GIN] %v | %3d | %13v | %15s | %-7s %#v\n%s",
+			param.TimeStamp.Format("2006/01/02 - 15:04:05"),
+			param.StatusCode,
+			param.Latency,
+			param.ClientIP,
+			param.Method,
+			redactedLogPath(param.Path),
+			param.ErrorMessage,
+		)
+	}), gin.Recovery())
 	corsMiddleware := cors.New(cors.Config{
-		AllowOrigins:     []string{"*"},
+		AllowOriginFunc: func(origin string) bool {
+			return isAllowedCORSOrigin(origin)
+		},
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-API-Key"},
 		ExposeHeaders:    []string{"Content-Length"},
-		AllowCredentials: true,
+		AllowCredentials: false,
 	})
 	engine.Use(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/bridge/") {
@@ -118,8 +172,8 @@ func New(queue *core.TaskQueue, logs *tasklog.Manager, database *db.Database, co
 		hub:                    hub,
 		engine:                 engine,
 		logs:                   logs,
-		taskHandler:            handler.NewTaskHandler(queue, logs),
-		configHandler:          handler.NewConfigHandler(confStore, hub),
+		taskHandler:            handler.NewTaskHandler(queue),
+		configHandler:          handler.NewConfigHandler(confStore, hub, opt.EnableAuth),
 		eventHandler:           handler.NewEventHandler(hub),
 		healthHandler:          handler.NewHealthHandler(),
 		authHandler:            handler.NewAuthHandler(confStore, handler.AuthOptions{RequireSetupToken: opt.EnableAuth, SetupToken: opt.AuthSetupToken, OnSetupComplete: opt.OnAuthSetupComplete}),
@@ -144,19 +198,30 @@ func New(queue *core.TaskQueue, logs *tasklog.Manager, database *db.Database, co
 		favoriteRepo := repo.NewFavoriteRepository(database)
 		conversionRepo := repo.NewConversionRepository(database)
 
+		isDesktop := strings.TrimSpace(opt.ElectronBridgeToken) != ""
+		getLocalDir := opt.GetLocalDir
+		if getLocalDir == nil {
+			getLocalDir = func() string { return opt.VideoRoot }
+		}
+		var conversionRoot func() string
+		if !isDesktop {
+			conversionRoot = getLocalDir
+		}
+
 		downloadSvc := service.NewDownloadTaskService(videoRepo, queue, logs)
 		favoriteSvc := service.NewFavoriteService(favoriteRepo)
 		converter := service.NewConverter(ffmpegPath)
-		conversionSvc := service.NewConversionService(conversionRepo, converter, hub)
+		conversionSvc := service.NewConversionService(conversionRepo, converter, hub, conversionRoot)
 
 		srv.downloadHandler = handler.NewDownloadHandler(downloadSvc, confStore, hub)
 		srv.favoriteHandler = handler.NewFavoriteHandler(favoriteSvc)
 		srv.conversionHandler = handler.NewConversionHandler(conversionSvc)
 		srv.downloadService = downloadSvc
+		srv.conversionService = conversionSvc
 
 		// Video player service (requires video root directory)
-		if opt.VideoRoot != "" {
-			videoSvc := video.NewService(videoRepo, opt.VideoRoot, logs)
+		if opt.VideoRoot != "" || opt.GetLocalDir != nil {
+			videoSvc := video.NewService(videoRepo, getLocalDir, isDesktop, logs)
 			srv.videoHandler = video.NewHandler(videoSvc)
 		}
 	}
@@ -196,7 +261,38 @@ func (s *Server) serveEmbeddedMainUI(files fs.FS) {
 
 // Run starts the HTTP server on the given address.
 func (s *Server) Run(addr string) error {
-	return s.engine.Run(addr)
+	return s.RunWithContext(context.Background(), addr)
+}
+
+// RunWithContext starts the HTTP server with safe timeouts and shuts down
+// gracefully when ctx is cancelled.
+func (s *Server) RunWithContext(ctx context.Context, addr string) error {
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           s.engine,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		err := httpSrv.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutdownCtx)
+		return <-errCh
+	}
 }
 
 // Engine returns the underlying Gin Engine (primarily used for testing).
@@ -205,6 +301,9 @@ func (s *Server) Engine() *gin.Engine {
 }
 
 func (s *Server) Close() {
+	if s.conversionService != nil {
+		s.conversionService.Close()
+	}
 	if s.discoveryService != nil {
 		s.discoveryService.Close()
 	}

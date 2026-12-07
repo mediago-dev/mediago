@@ -58,14 +58,17 @@ func New[T any](opts Options[T]) (*Conf[T], error) {
 	// Try to read existing file
 	if fileData, readErr := os.ReadFile(filePath); readErr == nil {
 		fileMap := make(map[string]any)
-		if jsonErr := json.Unmarshal(fileData, &fileMap); jsonErr == nil {
-			// Merge defaults under file data (file wins)
-			c.data = mergeMaps(defaultsMap, fileMap)
-			return c, nil
+		if jsonErr := json.Unmarshal(fileData, &fileMap); jsonErr != nil {
+			return nil, fmt.Errorf("conf: parse existing config %s: %w", filePath, jsonErr)
 		}
+		// Merge defaults under file data (file wins)
+		c.data = mergeMaps(defaultsMap, fileMap)
+		return c, nil
+	} else if !os.IsNotExist(readErr) {
+		return nil, fmt.Errorf("conf: read existing config %s: %w", filePath, readErr)
 	}
 
-	// No existing file or invalid JSON — use defaults
+	// No existing file — use defaults
 	c.data = defaultsMap
 
 	// Write initial config
@@ -315,11 +318,12 @@ func (c *Conf[T]) write() error {
 		return fmt.Errorf("conf: create directory: %w", err)
 	}
 
-	// Atomic write: write to temp file, then rename
+	// Atomic write: write to temp file with restricted permissions, then rename
 	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("conf: write temp file: %w", err)
 	}
+	_ = os.Chmod(tmp, 0o600)
 	if err := os.Rename(tmp, c.path); err != nil {
 		os.Remove(tmp)
 		return fmt.Errorf("conf: rename: %w", err)

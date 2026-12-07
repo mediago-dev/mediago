@@ -2,7 +2,6 @@ package server
 
 func (s *Server) registerRoutes() {
 	s.engine.GET("/healthy", s.healthHandler.Check)
-	s.registerSwaggerRoute()
 
 	bridge := s.engine.Group("/api/bridge")
 	{
@@ -26,11 +25,8 @@ func (s *Server) registerRoutes() {
 		s.moduleHandler.Register(private.Group("/modules"), true)
 	}
 	{
-		api.POST("/tasks", s.taskHandler.Create)
 		api.GET("/tasks/:id", s.taskHandler.Get)
 		api.GET("/tasks", s.taskHandler.List)
-		api.POST("/tasks/:id/stop", s.taskHandler.Stop)
-		api.GET("/tasks/:id/logs", s.taskHandler.Logs)
 
 		api.GET("/config", s.configHandler.GetStore)
 		api.POST("/config", s.configHandler.Update)

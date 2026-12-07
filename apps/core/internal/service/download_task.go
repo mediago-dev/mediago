@@ -69,6 +69,27 @@ func (s *DownloadTaskService) AddDownloadTask(input *AddDownloadTaskInput) (*db.
 	return s.AddDownloadTaskWithContext(context.Background(), input)
 }
 
+func (s *DownloadTaskService) isDesktop() bool {
+	if s.queue == nil {
+		return false
+	}
+	if cfg, ok := s.queue.DownloadConfig().(interface{ IsDesktop() bool }); ok && cfg != nil {
+		return cfg.IsDesktop()
+	}
+	return false
+}
+
+func sanitizeInputFolder(folder *string) (*string, error) {
+	if folder == nil || strings.TrimSpace(*folder) == "" {
+		return nil, nil
+	}
+	cleaned, err := core.ValidateDownloadFolder(*folder)
+	if err != nil {
+		return nil, err
+	}
+	return &cleaned, nil
+}
+
 // AddDownloadTaskWithContext cancels title lookup and checks cancellation before
 // publishing a persisted task. Existing callers can use AddDownloadTask.
 func (s *DownloadTaskService) AddDownloadTaskWithContext(ctx context.Context, input *AddDownloadTaskInput) (*db.Video, error) {
@@ -81,6 +102,14 @@ func (s *DownloadTaskService) AddDownloadTaskWithContext(ctx context.Context, in
 	if strings.TrimSpace(input.Type) == "" {
 		input.Type = string(core.InferDownloadType(input.URL))
 	}
+	if err := core.ValidateDownloadURL(input.URL, core.DownloadType(input.Type), s.isDesktop()); err != nil {
+		return nil, err
+	}
+	safeFolder, err := sanitizeInputFolder(input.Folder)
+	if err != nil {
+		return nil, err
+	}
+	input.Folder = safeFolder
 	if err := normalizeTaskProxy(input); err != nil {
 		return nil, err
 	}
@@ -134,6 +163,14 @@ func (s *DownloadTaskService) AddDownloadTasks(inputs []*AddDownloadTaskInput) (
 		if strings.TrimSpace(input.Type) == "" {
 			input.Type = string(core.InferDownloadType(input.URL))
 		}
+		if err := core.ValidateDownloadURL(input.URL, core.DownloadType(input.Type), s.isDesktop()); err != nil {
+			return nil, err
+		}
+		safeFolder, err := sanitizeInputFolder(input.Folder)
+		if err != nil {
+			return nil, err
+		}
+		input.Folder = safeFolder
 		if err := normalizeTaskProxy(input); err != nil {
 			return nil, err
 		}
@@ -285,7 +322,18 @@ func (s *DownloadTaskService) EditDownloadTask(id int64, data map[string]interfa
 	}
 	data["proxyMode"], data["proxyUrl"] = proxyMode, proxyURL
 
+	if folder, ok := data["folder"].(string); ok {
+		cleaned, folderErr := core.ValidateDownloadFolder(folder)
+		if folderErr != nil {
+			return nil, folderErr
+		}
+		data["folder"] = cleaned
+	}
+
 	if url, ok := data["url"].(string); ok {
+		if err := core.ValidateDownloadURL(url, core.DownloadType(video.Type), s.isDesktop()); err != nil {
+			return nil, err
+		}
 		existingURL, err := s.repo.FindByURL(url)
 		if err != nil {
 			return nil, err
@@ -433,7 +481,13 @@ func (s *DownloadTaskService) resolveTaskFiles(item *db.Video, localPath string,
 		searchDir = item.DownloadDir
 	}
 	if searchDir != "" && item.Folder != nil && *item.Folder != "" {
-		searchDir = filepath.Join(searchDir, *item.Folder)
+		safeFolder, folderErr := core.ValidateDownloadFolder(*item.Folder)
+		if folderErr != nil {
+			return false, "", nil, nil
+		}
+		if safeFolder != "" {
+			searchDir = filepath.Join(searchDir, safeFolder)
+		}
 	}
 	if s.logs != nil {
 		if content, readErr := s.logs.Read(string(queueTaskIDForDownload(item.ID))); readErr == nil {

@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,48 @@ var (
 	ErrCustomDownloadDirectory  = errors.New("downloadDir is only supported by the desktop app; Docker/server downloads use the configured download directory")
 	ErrInvalidDownloadDirectory = errors.New("downloadDir must be an absolute directory path")
 	ErrInvalidDownloadFolder    = errors.New("folder must be a relative subdirectory within the download directory")
+	ErrInvalidDownloadURL       = errors.New("download URL must use http:// or https://")
 )
+
+// ValidateDownloadFolder rejects traversal, absolute paths, drive letters, and NUL bytes.
+func ValidateDownloadFolder(folder string) (string, error) {
+	cleaned := strings.TrimSpace(folder)
+	if cleaned == "" {
+		return "", nil
+	}
+	normalized := strings.ReplaceAll(cleaned, "\\", "/")
+	if !filepath.IsLocal(normalized) || strings.ContainsAny(normalized, ":\x00") {
+		return "", ErrInvalidDownloadFolder
+	}
+	return normalized, nil
+}
+
+// ValidateDownloadURL rejects control chars, leading-hyphen option injection, and disallowed schemes.
+// Desktop M3U8 tasks may reference local file:// playlists; all other tasks require http(s)://.
+func ValidateDownloadURL(rawURL string, downloadType DownloadType, allowLocalM3U8 bool) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" || strings.HasPrefix(trimmed, "-") || strings.ContainsAny(trimmed, "\r\n\x00") {
+		return ErrInvalidDownloadURL
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return ErrInvalidDownloadURL
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https":
+		if parsed.Hostname() == "" {
+			return ErrInvalidDownloadURL
+		}
+		return nil
+	case "file":
+		if allowLocalM3U8 && downloadType == TypeM3U8 && parsed.Path != "" {
+			return nil
+		}
+		return ErrInvalidDownloadURL
+	default:
+		return ErrInvalidDownloadURL
+	}
+}
 
 type downloadLocation struct {
 	directory string

@@ -66,6 +66,8 @@ func (r *ConversionRepository) FindWithPagination(current, pageSize int) (*Conve
 	}
 	if pageSize <= 0 {
 		pageSize = 50
+	} else if pageSize > 200 {
+		pageSize = 200
 	}
 
 	var total int64
@@ -92,6 +94,8 @@ func (r *ConversionRepository) UpdateStatus(id int64, status string, progress in
 	}
 	if errMsg != nil {
 		updates["error"] = *errMsg
+	} else if status == "converting" || status == "done" {
+		updates["error"] = ""
 	}
 	return r.db.Model(&db.Conversion{}).Where("id = ?", id).Updates(updates).Error
 }

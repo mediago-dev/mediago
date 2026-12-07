@@ -116,7 +116,6 @@ var (
 	ErrNotFound             = errors.New("discovery not found")
 	ErrInvalidURL           = errors.New("discovery URL must use HTTP or HTTPS")
 	ErrInvalidMode          = errors.New("invalid discovery mode")
-	ErrInvalidInspectURL    = errors.New("inspect mode requires a direct M3U8 URL")
 	ErrExecutorUnavailable  = errors.New("browser discovery executor unavailable")
 	ErrInspectorUnavailable = errors.New("HLS inspector unavailable")
 	ErrQueueFull            = errors.New("discovery queue is full")
@@ -131,8 +130,6 @@ func ErrorCode(err error) string {
 		return "discovery_invalid_url"
 	case errors.Is(err, ErrInvalidMode):
 		return "discovery_invalid_mode"
-	case errors.Is(err, ErrInvalidInspectURL):
-		return "discovery_invalid_inspect_url"
 	case errors.Is(err, ErrExecutorUnavailable):
 		return "discovery_executor_unavailable"
 	case errors.Is(err, ErrInspectorUnavailable):

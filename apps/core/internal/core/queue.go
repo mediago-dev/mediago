@@ -411,6 +411,21 @@ func (q *TaskQueue) GetTask(id TaskID) (*TaskInfo, bool) {
 	return &taskCopy, true
 }
 
+// Shutdown cancels all active tasks and clears the pending queue.
+func (q *TaskQueue) Shutdown() {
+	q.mu.Lock()
+	q.queue = nil
+	cancels := make([]context.CancelFunc, 0, len(q.active))
+	for _, cancel := range q.active {
+		cancels = append(cancels, cancel)
+	}
+	q.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
 // GetAllTasks retrieves information about all tasks.
 func (q *TaskQueue) GetAllTasks() []TaskInfo {
 	q.mu.RLock()

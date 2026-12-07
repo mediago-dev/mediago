@@ -4,10 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // AppConfig stores startup configuration options passed by flags or environment.
 type AppConfig struct {
+	mu                  sync.RWMutex
 	GinMode             string `json:"gin_mode"`
 	Host                string `json:"host"`
 	Port                string `json:"port"`
@@ -29,7 +31,7 @@ type AppConfig struct {
 func DefaultConfig() *AppConfig {
 	return &AppConfig{
 		GinMode:        "release",
-		Host:           "0.0.0.0",
+		Host:           "127.0.0.1",
 		Port:           "8080",
 		LogLevel:       "info",
 		LogDir:         "./logs",
@@ -69,6 +71,8 @@ func (c *AppConfig) ApplyEnvAndDefaults() {
 }
 
 func (c *AppConfig) GetLocalDir() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return c.LocalDir
 }
 
@@ -78,31 +82,45 @@ func (c *AppConfig) IsDesktop() bool {
 }
 
 func (c *AppConfig) GetDeleteSegments() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return c.DeleteSegments
 }
 
 func (c *AppConfig) GetProxy() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return c.Proxy
 }
 
 func (c *AppConfig) GetUseProxy() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return c.UseProxy
 }
 
 func (c *AppConfig) SetLocalDir(dir string) {
+	c.mu.Lock()
 	c.LocalDir = dir
+	c.mu.Unlock()
 }
 
 func (c *AppConfig) SetDeleteSegments(del bool) {
+	c.mu.Lock()
 	c.DeleteSegments = del
+	c.mu.Unlock()
 }
 
 func (c *AppConfig) SetProxy(proxy string) {
+	c.mu.Lock()
 	c.Proxy = proxy
+	c.mu.Unlock()
 }
 
 func (c *AppConfig) SetUseProxy(useProxy bool) {
+	c.mu.Lock()
 	c.UseProxy = useProxy
+	c.mu.Unlock()
 }
 
 func getDefaultSchemaPath() string {

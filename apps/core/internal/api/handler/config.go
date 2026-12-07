@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -20,8 +21,6 @@ type ConfigStore interface {
 	Store() any
 }
 
-// configStoreWrapper wraps a *conf.Conf[T] to satisfy ConfigStore.
-// This avoids importing the generic conf package in the handler.
 type configStoreWrapper[T any] struct {
 	get    func(string) any
 	set    func(string, any) error
@@ -37,7 +36,6 @@ func (w *configStoreWrapper[T]) Update(partial map[string]any) error {
 func (w *configStoreWrapper[T]) Store() any { return w.store() }
 
 // WrapConfStore wraps a *conf.Conf[T] into a ConfigStore interface.
-// This function is generic and lives here so the handler package stays non-generic.
 func WrapConfStore[T any](c interface {
 	Get(string) any
 	Set(string, any) error
@@ -52,29 +50,78 @@ func WrapConfStore[T any](c interface {
 	}
 }
 
-// reference types to help swagger parsing
-var _ dto.UpdateConfigResponse
+var allowedWritableConfigKeys = map[string]struct{}{
+	"local":               {},
+	"promptTone":          {},
+	"proxy":               {},
+	"useProxy":            {},
+	"deleteSegments":      {},
+	"openInNewWindow":     {},
+	"blockAds":            {},
+	"theme":               {},
+	"useExtension":        {},
+	"isMobile":            {},
+	"maxRunner":           {},
+	"language":            {},
+	"showTerminal":        {},
+	"privacy":             {},
+	"downloadProxySwitch": {},
+	"autoUpgrade":         {},
+	"allowBeta":           {},
+	"closeMainWindow":     {},
+	"audioMuted":          {},
+	"enableDocker":        {},
+	"dockerUrl":           {},
+	"enableMobilePlayer":  {},
+	"apiKey":              {},
+	"enableMcp":           {},
+	"mcpToken":            {},
+}
 
 // ConfigHandler handles configuration-related endpoints.
 type ConfigHandler struct {
-	conf ConfigStore
-	hub  *sse.Hub
+	conf       ConfigStore
+	hub        *sse.Hub
+	enableAuth bool
 }
 
 // NewConfigHandler creates a ConfigHandler.
-func NewConfigHandler(conf ConfigStore, hub *sse.Hub) *ConfigHandler {
-	return &ConfigHandler{conf: conf, hub: hub}
+func NewConfigHandler(conf ConfigStore, hub *sse.Hub, enableAuth bool) *ConfigHandler {
+	return &ConfigHandler{conf: conf, hub: hub, enableAuth: enableAuth}
 }
 
-// GetStore returns the full configuration.
-// @Summary Get full configuration
-// @Description Returns the current values of all configuration options
-// @Tags Config
-// @Produce json
-// @Success 200 {object} dto.SuccessResponse "Full configuration"
-// @Router /config [get]
+func (h *ConfigHandler) isWritableKey(key string) bool {
+	if _, ok := allowedWritableConfigKeys[key]; !ok {
+		return false
+	}
+	// In authenticated server/Docker mode, apiKey is the server auth credential
+	// and local is the fixed container download root.
+	if h.enableAuth && (key == "apiKey" || key == "local") {
+		return false
+	}
+	return true
+}
+
+func (h *ConfigHandler) isSensitiveBroadcastKey(key string) bool {
+	return key == "passwordHash" || key == "mcpToken" || (h.enableAuth && key == "apiKey")
+}
+
+func redactStoreForClient(store any) any {
+	raw, err := json.Marshal(store)
+	if err != nil {
+		return store
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return store
+	}
+	delete(m, "passwordHash")
+	return m
+}
+
+// GetStore returns the configuration with internal secrets (passwordHash) stripped.
 func (h *ConfigHandler) GetStore(c *gin.Context) {
-	store := h.conf.Store()
+	store := redactStoreForClient(h.conf.Store())
 	c.JSON(http.StatusOK, dto.SuccessResponse{
 		Success: true,
 		Code:    http.StatusOK,
@@ -84,15 +131,6 @@ func (h *ConfigHandler) GetStore(c *gin.Context) {
 }
 
 // Update updates the configuration (partial update).
-// @Summary Update system configuration
-// @Description Updates configuration; only the fields to be changed need to be provided
-// @Tags Config
-// @Accept json
-// @Produce json
-// @Param config body dto.UpdateConfigRequest true "Configuration parameters"
-// @Success 200 {object} dto.SuccessResponse{data=dto.UpdateConfigResponse} "Configuration updated successfully"
-// @Failure 400 {object} dto.ErrorResponse "Invalid request parameters"
-// @Router /config [post]
 func (h *ConfigHandler) Update(c *gin.Context) {
 	var req dto.UpdateConfigRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -105,6 +143,13 @@ func (h *ConfigHandler) Update(c *gin.Context) {
 
 	keys := make([]string, 0, len(req))
 	for key := range req {
+		if !h.isWritableKey(key) {
+			logger.Warn("Rejected disallowed config key update",
+				zap.String("key", key),
+				zap.String("clientIP", c.ClientIP()))
+			writeInvalidRequest(c)
+			return
+		}
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
@@ -117,8 +162,10 @@ func (h *ConfigHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// Broadcast each changed key
 	for key, value := range req {
+		if h.isSensitiveBroadcastKey(key) {
+			continue
+		}
 		h.hub.Broadcast("config-changed", map[string]any{"key": key, "value": value})
 	}
 
@@ -131,15 +178,12 @@ func (h *ConfigHandler) Update(c *gin.Context) {
 }
 
 // GetKey retrieves a single configuration value.
-// @Summary Get a single configuration value
-// @Description Retrieves a configuration value by key; supports dot-notation
-// @Tags Config
-// @Produce json
-// @Param key path string true "Configuration key name"
-// @Success 200 {object} dto.SuccessResponse "Configuration value"
-// @Router /config/{key} [get]
 func (h *ConfigHandler) GetKey(c *gin.Context) {
 	key := c.Param("key")
+	if key == "passwordHash" {
+		writeInvalidRequest(c)
+		return
+	}
 	value := h.conf.Get(key)
 
 	c.JSON(http.StatusOK, dto.SuccessResponse{
@@ -151,18 +195,12 @@ func (h *ConfigHandler) GetKey(c *gin.Context) {
 }
 
 // SetKey sets a single configuration value.
-// @Summary Set a single configuration value
-// @Description Sets a configuration value by key
-// @Tags Config
-// @Accept json
-// @Produce json
-// @Param key path string true "Configuration key name"
-// @Param body body dto.SetKeyRequest true "Configuration value"
-// @Success 200 {object} dto.SuccessResponse{data=dto.UpdateConfigResponse} "Set successfully"
-// @Failure 400 {object} dto.ErrorResponse "Invalid request parameters"
-// @Router /config/{key} [put]
 func (h *ConfigHandler) SetKey(c *gin.Context) {
 	key := c.Param("key")
+	if !h.isWritableKey(key) {
+		writeInvalidRequest(c)
+		return
+	}
 
 	var req dto.SetKeyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -176,7 +214,9 @@ func (h *ConfigHandler) SetKey(c *gin.Context) {
 		return
 	}
 
-	h.hub.Broadcast("config-changed", map[string]any{"key": key, "value": req.Value})
+	if !h.isSensitiveBroadcastKey(key) {
+		h.hub.Broadcast("config-changed", map[string]any{"key": key, "value": req.Value})
+	}
 
 	c.JSON(http.StatusOK, dto.SuccessResponse{
 		Success: true,
