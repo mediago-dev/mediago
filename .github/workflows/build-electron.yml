@@ -164,20 +164,6 @@ jobs:
           node-version: "24.14.1"
           cache: "pnpm"
 
-      - name: Cache runtime dependencies
-        uses: actions/cache@v5
-        with:
-          path: .deps
-          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/tooling/manifests/runtime-deps.json') }}
-
-      - name: Cache Turbo build outputs
-        uses: actions/cache@v5
-        with:
-          path: .turbo
-          key: turbo-desktop-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: |
-            turbo-desktop-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Apply build version
         env:
           BUILD_VERSION: ${{ inputs.version }}
@@ -255,20 +241,6 @@ jobs:
         with:
           node-version: "24.14.1"
           cache: "pnpm"
-
-      - name: Cache runtime dependencies
-        uses: actions/cache@v5
-        with:
-          path: .deps
-          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/tooling/manifests/runtime-deps.json') }}
-
-      - name: Cache Turbo build outputs
-        uses: actions/cache@v5
-        with:
-          path: .turbo
-          key: turbo-desktop-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: |
-            turbo-desktop-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Apply private build version
         env:
