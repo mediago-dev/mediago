@@ -3,7 +3,7 @@
 #   docker build -t mediago .
 
 # ===== Stage 1: Runtime Dependency Downloader (cached independently of app source) =====
-FROM --platform=$BUILDPLATFORM node:24.14.1-bookworm-slim AS deps-downloader
+FROM --platform=$BUILDPLATFORM node:26.14.0-bookworm-slim AS deps-downloader
 
 RUN apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates && rm -rf /var/lib/apt/lists/*
 
@@ -24,7 +24,7 @@ RUN node packages/tooling/src/runtime-deps/download.ts \
       --platform "$(cat /tmp/deps-platform)"
 
 # ===== Stage 2: Node Builder (runs natively on build machine) =====
-FROM --platform=$BUILDPLATFORM node:24.14.1-bookworm-slim AS node-builder
+FROM --platform=$BUILDPLATFORM node:26.14.0-bookworm-slim AS node-builder
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
