@@ -5,13 +5,184 @@ monorepo_root = true
 config_roots = []
 lockfile = false
 
-# Component tasks are discovered by `one init mise`. Product tasks deliberately
-# delegate to Taskfile.yml so bootstrap, profiles and packaging checks stay shared.
+# Local development uses native One CLI Process Compose multi-process orchestration.
+# CI/release workflows continue to share Taskfile.yml across GitHub Actions runners.
 [tasks]
 [tasks.'verify:one']
 description = 'Validate One task plans and mise synchronization without executing workflows'
 run = 'node packages/tooling/src/one/verify.ts'
 
+# ------------------------------------------------------------------
+# Atomic preparation tasks (cached / fast-skip)
+# ------------------------------------------------------------------
+[tasks.'deps:node']
+description = 'Install the pinned pnpm workspace dependencies'
+sources = [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'docs/package.json',
+  'apps/*/package.json',
+  'apps/*/app/package.json',
+  'packages/*/package.json',
+]
+outputs = ['node_modules/.pnpm/lock.yaml']
+run = 'pnpm install --frozen-lockfile'
+
+[tasks.'deps:runtime']
+description = 'Install all current-platform runtime tools'
+depends = ['//:deps:node']
+run = 'pnpm deps:download:raw --tools ffmpeg,N_m3u8DL-RE,BBDown,aria2,yt-dlp,deno,mediago'
+
+[tasks.'workspace:build:dev']
+description = 'Build shared workspace libraries before starting dev surfaces'
+depends = ['//:deps:node']
+run = 'pnpm exec turbo run build -F @mediago/common -F @mediago/browser-extension -F @mediago/electron-preload'
+
+[tasks.'core:build:dev']
+description = 'Compile the Go Core development binary without rebuilding embedded UIs'
+depends = ['//:deps:node']
+sources = [
+  'apps/core/**/*.go',
+  'apps/core/go.mod',
+  'apps/core/go.sum',
+  'apps/electron/app/package.json',
+]
+outputs = ['apps/core/bin/mediago-core*']
+run = 'pnpm core:build'
+
+[tasks.'electron:prepare-runtime']
+description = 'Prepare the signed macOS Electron development runtime when applicable'
+depends = ['//:deps:node']
+run = 'pnpm exec tsx packages/tooling/src/electron/prepare-development-runtime.ts'
+
+# ------------------------------------------------------------------
+# Long-lived Process Compose development services
+# ------------------------------------------------------------------
+[tasks.'core:serve:web']
+description = 'Run the local MediaGo Core web backend on port 9900'
+depends = ['//:deps:runtime', '//:core:build:dev']
+run = 'node packages/tooling/src/core-build/serve-web.ts'
+
+[tasks.'ui:dev:electron']
+description = 'Run the Electron renderer Vite dev server on port 8500'
+depends = ['//:workspace:build:dev']
+run = 'pnpm exec cross-env APP_TARGET=electron pnpm -F @mediago/ui run dev'
+
+[tasks.'ui:dev:web']
+description = 'Run the Web UI Vite dev server on port 8501'
+depends = ['//:workspace:build:dev']
+run = 'pnpm exec cross-env APP_TARGET=server NODE_ENV=development pnpm -F @mediago/ui run dev'
+
+[tasks.'electron:dev:run']
+description = 'Watch and launch the Electron main process'
+depends = [
+  '//:deps:runtime',
+  '//:core:build:dev',
+  '//:electron:prepare-runtime',
+  '//:workspace:build:dev',
+]
+run = 'pnpm exec cross-env APP_TARGET=electron pnpm -F @mediago/electron run dev:main'
+
+# ------------------------------------------------------------------
+# Composed development entrypoints (Process Compose TUI)
+# ------------------------------------------------------------------
+[tasks.dev]
+description = 'Start desktop and Web development surfaces via native Process Compose'
+depends = [
+  '//:core:serve:web',
+  '//:ui:dev:electron',
+  '//:ui:dev:web',
+  '//:electron:dev:run',
+]
+
+[tasks.'dev:all']
+description = 'Start every MediaGo development surface via native Process Compose'
+depends = [
+  '//:core:serve:web',
+  '//:ui:dev:electron',
+  '//:ui:dev:web',
+  '//:electron:dev:run',
+]
+
+[tasks.'dev:electron']
+description = 'Start the Electron desktop development surfaces'
+depends = ['//:ui:dev:electron', '//:electron:dev:run']
+
+[tasks.'dev:web']
+description = 'Start the Web development Core and UI'
+depends = ['//:core:serve:web', '//:ui:dev:web']
+
+[tasks.'dev:player']
+description = 'Start the Player UI development server on port 8556'
+depends = ['//:workspace:build:dev']
+run = 'pnpm -F @mediago/ui run dev:player'
+
+[tasks.'dev:extension']
+description = 'Start the browser extension development server'
+depends = ['//:workspace:build:dev']
+run = 'pnpm -F @mediago/extension run dev'
+
+# ------------------------------------------------------------------
+# Quality, setup & build workflows
+# ------------------------------------------------------------------
+[tasks.doctor]
+description = 'Diagnose the local MediaGo toolchain and runtime dependencies; Node >=24.14.0 is required to aggregate checks'
+run = 'task doctor'
+depends = []
+
+[tasks.setup]
+description = 'Install Node and current-platform runtime dependencies'
+depends = ['//:deps:node', '//:deps:runtime']
+
+[tasks.check]
+description = 'Run lint, formatting, type, Go vet, and One verification checks'
+depends = ['//:deps:node']
+run = 'pnpm check:raw && pnpm one:verify'
+
+[tasks.build]
+description = 'Build the Electron application and its workspace dependencies'
+run = 'task build:electron'
+depends = []
+
+[tasks.'build:electron']
+description = 'Build the Electron desktop application'
+run = 'task build:electron'
+depends = []
+
+[tasks.'build:extension']
+description = 'Build the browser extension'
+run = 'task build:extension'
+depends = []
+
+[tasks.'build:docs']
+description = 'Build the documentation site'
+run = 'task build:docs'
+depends = []
+
+[tasks.'build:docker']
+description = 'Build the local MediaGo Docker image'
+run = 'task build:docker'
+depends = []
+
+[tasks.'pack:extension']
+description = 'Build and package the browser extension'
+run = 'task pack:extension'
+depends = []
+
+[tasks.'pack:electron']
+description = 'Package the Electron desktop application'
+run = 'task pack:electron'
+depends = []
+
+[tasks.'release:electron']
+description = 'Build Electron release artifacts'
+run = 'task release:electron'
+depends = []
+
+# ------------------------------------------------------------------
+# Module tasks
+# ------------------------------------------------------------------
 [tasks.'browser-extension:build']
 depends = ['//:common:build']
 dir = 'packages/browser-extension'
@@ -34,11 +205,6 @@ dir = 'packages/browser-extension'
 raw_args = true
 run = 'pnpm run type:check'
 
-[tasks.build]
-description = "Build the Electron application and its workspace dependencies"
-run = "task build:electron"
-depends = []
-
 [tasks.'common:build']
 dir = 'packages/common'
 raw_args = true
@@ -54,40 +220,34 @@ dir = 'packages/common'
 raw_args = true
 run = 'pnpm run type:check'
 
-[tasks.'core-sdk:build']
-dir = 'packages/core-sdk'
-raw_args = true
-run = 'pnpm run build'
-
-[tasks.'core-sdk:dev']
-dir = 'packages/core-sdk'
-raw_args = true
-run = 'pnpm run dev'
-
-[tasks.'core-sdk:typecheck']
-dir = 'packages/core-sdk'
-raw_args = true
-run = 'pnpm run typecheck'
-
-[tasks.dev]
-description = "Start the desktop and Web development surfaces"
-run = "task dev:all"
+[tasks.'core:build']
+dir = 'apps/core'
+run = 'pnpm --dir ../.. core:build'
 depends = []
 
-[tasks.'docs:docs:build']
-dir = 'docs'
-raw_args = true
-run = 'pnpm run docs:build'
+[tasks.'core:dev']
+dir = 'apps/core'
+depends = ['//:core:serve:web']
 
-[tasks.'docs:docs:dev']
-dir = 'docs'
-raw_args = true
-run = 'pnpm run docs:dev'
+[tasks.'core:check']
+dir = 'apps/core'
+run = 'go vet ./...'
+depends = []
 
-[tasks.'docs:docs:preview']
+[tasks.'docs:dev']
+dir = 'docs'
+depends = ['//:deps:node']
+run = 'pnpm run dev'
+
+[tasks.'docs:build']
+dir = 'docs'
+run = 'task --dir .. build:docs'
+depends = []
+
+[tasks.'docs:preview']
 dir = 'docs'
 raw_args = true
-run = 'pnpm run docs:preview'
+run = 'pnpm run preview'
 
 [tasks.'electron-preload:build']
 depends = ['//:common:build']
@@ -112,8 +272,8 @@ raw_args = true
 run = 'pnpm run type:check'
 
 [tasks.'electron:build']
-dir = "apps/electron"
-run = "task --dir ../.. build:electron"
+dir = 'apps/electron'
+run = 'task --dir ../.. build:electron'
 depends = []
 
 [tasks.'electron:clean']
@@ -122,9 +282,18 @@ raw_args = true
 run = 'pnpm run clean'
 
 [tasks.'electron:dev']
-dir = "apps/electron"
-run = "task --dir ../.. dev:electron"
-depends = []
+dir = 'apps/electron'
+depends = ['//:ui:dev:electron', '//:electron:dev:run']
+
+[tasks.'electron:dev:main']
+depends = [
+  '//:browser-extension:build',
+  '//:common:build',
+  '//:electron-preload:build',
+]
+dir = 'apps/electron'
+raw_args = true
+run = 'pnpm run dev:main'
 
 [tasks.'electron:icons']
 dir = 'apps/electron'
@@ -137,13 +306,13 @@ raw_args = true
 run = 'pnpm run lint'
 
 [tasks.'electron:pack']
-dir = "apps/electron"
-run = "task --dir ../.. pack:electron"
+dir = 'apps/electron'
+run = 'task --dir ../.. pack:electron'
 depends = []
 
 [tasks.'electron:release']
-dir = "apps/electron"
-run = "task --dir ../.. release:electron"
+dir = 'apps/electron'
+run = 'task --dir ../.. release:electron'
 depends = []
 
 [tasks.'electron:type:check']
@@ -152,14 +321,14 @@ raw_args = true
 run = 'pnpm run type:check'
 
 [tasks.'extension:build']
-dir = "packages/mediago-extension"
-run = "task --dir ../.. build:extension"
+dir = 'packages/mediago-extension'
+run = 'task --dir ../.. build:extension'
 depends = []
 
 [tasks.'extension:dev']
-dir = "packages/mediago-extension"
-run = "task --dir ../.. dev:extension"
-depends = []
+dir = 'packages/mediago-extension'
+depends = ['//:workspace:build:dev']
+run = 'pnpm run dev'
 
 [tasks.'extension:lint']
 dir = 'packages/mediago-extension'
@@ -167,8 +336,8 @@ raw_args = true
 run = 'pnpm run lint'
 
 [tasks.'extension:pack']
-dir = "packages/mediago-extension"
-run = "task --dir ../.. pack:extension"
+dir = 'packages/mediago-extension'
+run = 'task --dir ../.. pack:extension'
 depends = []
 
 [tasks.'extension:type:check']
@@ -176,62 +345,46 @@ dir = 'packages/mediago-extension'
 raw_args = true
 run = 'pnpm run type:check'
 
-[tasks.'extension:verify:build-artifacts']
-dir = 'packages/mediago-extension'
-raw_args = true
-run = 'pnpm run verify:build-artifacts'
-
-[tasks.'player-ui:build']
-dir = 'apps/player-ui'
-raw_args = true
-run = 'pnpm run build'
-
-[tasks.'player-ui:dev']
-dir = 'apps/player-ui'
-raw_args = true
-run = 'pnpm run dev'
-
-[tasks.'player-ui:lint']
-dir = 'apps/player-ui'
-raw_args = true
-run = 'pnpm run lint'
-
-[tasks.'player-ui:preview']
-dir = 'apps/player-ui'
-raw_args = true
-run = 'pnpm run preview'
-
-[tasks.'service-runner:build']
-dir = 'packages/node-service'
-raw_args = true
-run = 'pnpm run build'
-
-[tasks.'service-runner:dev']
-dir = 'packages/node-service'
-raw_args = true
-run = 'pnpm run dev'
-
-[tasks.'service-runner:typecheck']
-dir = 'packages/node-service'
-raw_args = true
-run = 'pnpm run typecheck'
-
 [tasks.'tooling:type:check']
 dir = 'packages/tooling'
 raw_args = true
 run = 'pnpm run type:check'
 
 [tasks.'ui:build']
-depends = ['//:common:build', '//:core-sdk:build']
+depends = ['//:common:build']
 dir = 'apps/ui'
 raw_args = true
 run = 'pnpm run build'
 
+[tasks.'ui:build:electron']
+depends = ['//:common:build']
+dir = 'apps/ui'
+raw_args = true
+run = 'pnpm run build:electron'
+
+[tasks.'ui:build:player']
+depends = ['//:common:build']
+dir = 'apps/ui'
+raw_args = true
+run = 'pnpm run build:player'
+
+[tasks.'ui:build:server']
+depends = ['//:common:build']
+dir = 'apps/ui'
+raw_args = true
+run = 'pnpm run build:server'
+
 [tasks.'ui:dev']
-depends = ['//:common:build', '//:core-sdk:build']
+depends = ['//:common:build']
 dir = 'apps/ui'
 raw_args = true
 run = 'pnpm run dev'
+
+[tasks.'ui:dev:player']
+depends = ['//:common:build']
+dir = 'apps/ui'
+raw_args = true
+run = 'pnpm run dev:player'
 
 [tasks.'ui:lint']
 dir = 'apps/ui'
@@ -248,254 +401,147 @@ dir = 'apps/ui'
 raw_args = true
 run = 'pnpm run type:check'
 
-[tasks.doctor]
-description = "Diagnose the local MediaGo toolchain and runtime dependencies; Node >=24.14.0 is required to aggregate checks"
-run = "task doctor"
-depends = []
-
-[tasks.setup]
-description = "Install Node and current-platform runtime dependencies"
-run = "task setup"
-depends = []
-
-[tasks.'deps:node']
-description = "Install the pinned pnpm workspace dependencies"
-run = "task deps:node"
-depends = []
-
-[tasks.'deps:runtime']
-description = "Install all current-platform runtime tools"
-run = "task deps:runtime"
-depends = []
-
-[tasks.'dev:all']
-description = "Start every MediaGo development surface"
-run = "task dev:all"
-depends = []
-
-[tasks.'dev:web']
-description = "Start the Web development Core and UI"
-run = "task dev:web"
-depends = []
-
-[tasks.'dev:electron']
-description = "Start the Electron desktop application"
-run = "task dev:electron"
-depends = []
-
-[tasks.'dev:extension']
-description = "Start the browser extension development server"
-run = "task dev:extension"
-depends = []
-
-[tasks.'docs:dev']
-dir = "docs"
-run = "task --dir .. docs:dev"
-depends = []
-
-[tasks.check]
-description = "Run lint, formatting, and type checks"
-run = "task check"
-depends = []
-
-[tasks.'build:electron']
-description = "Build the Electron desktop application"
-run = "task build:electron"
-depends = []
-
-[tasks.'build:extension']
-description = "Build the browser extension"
-run = "task build:extension"
-depends = []
-
-[tasks.'build:docs']
-description = "Build the documentation site"
-run = "task build:docs"
-depends = []
-
-[tasks.'build:docker']
-description = "Build the local MediaGo Docker image"
-run = "task build:docker"
-depends = []
-
-[tasks.'pack:extension']
-description = "Build and package the browser extension"
-run = "task pack:extension"
-depends = []
-
-[tasks.'pack:electron']
-description = "Package the Electron desktop application"
-run = "task pack:electron"
-depends = []
-
-[tasks.'release:electron']
-description = "Build Electron release artifacts"
-run = "task release:electron"
-depends = []
-
+# ------------------------------------------------------------------
+# CI & Release tasks (delegated to Taskfile.yml)
+# ------------------------------------------------------------------
 [tasks.'ci:quality']
-description = "Run the pull-request quality checks"
-run = "task ci:quality"
+description = 'Run the pull-request quality checks'
+run = 'task ci:quality'
 depends = []
 
 [tasks.'ci:docs:build']
-description = "Build documentation for continuous integration"
-run = "task ci:docs:build"
+description = 'Build documentation for continuous integration'
+run = 'task ci:docs:build'
 depends = []
 
 [tasks.'ci:desktop:validate-request']
-description = "Validate the desktop workflow request"
-run = "task ci:desktop:validate-request"
+description = 'Validate the desktop workflow request'
+run = 'task ci:desktop:validate-request'
 depends = []
 
 [tasks.'ci:desktop:verify-source']
-description = "Verify the desktop workflow source and version"
-run = "task ci:desktop:verify-source"
+description = 'Verify the desktop workflow source and version'
+run = 'task ci:desktop:verify-source'
 depends = []
 
 [tasks.'ci:desktop:artifact-prefix']
-description = "Resolve the desktop workflow artifact prefix"
-run = "task ci:desktop:artifact-prefix"
+description = 'Resolve the desktop workflow artifact prefix'
+run = 'task ci:desktop:artifact-prefix'
 depends = []
 
 [tasks.'ci:desktop:apply-version']
-description = "Apply the desktop workflow build version"
-run = "task ci:desktop:apply-version"
+description = 'Apply the desktop workflow build version'
+run = 'task ci:desktop:apply-version'
 depends = []
 
 [tasks.'ci:desktop:create-test-stage']
-description = "Create a private desktop test staging archive"
-run = "task ci:desktop:create-test-stage"
+description = 'Create a private desktop test staging archive'
+run = 'task ci:desktop:create-test-stage'
 depends = []
 
 [tasks.'ci:desktop:upload-test-stage']
-description = "Upload a desktop test stage to its private draft"
-run = "task ci:desktop:upload-test-stage"
+description = 'Upload a desktop test stage to its private draft'
+run = 'task ci:desktop:upload-test-stage'
 depends = []
 
 [tasks.'ci:desktop:release']
-description = "Build desktop workflow release artifacts"
-run = "task ci:desktop:release"
+description = 'Build desktop workflow release artifacts'
+run = 'task ci:desktop:release'
 depends = []
 
 [tasks.'ci:docker:validate-inputs']
-description = "Validate the Docker workflow inputs"
-run = "task ci:docker:validate-inputs"
+description = 'Validate the Docker workflow inputs'
+run = 'task ci:docker:validate-inputs'
 depends = []
 
 [tasks.'ci:docker:resolve-parameters']
-description = "Resolve the Docker workflow build parameters"
-run = "task ci:docker:resolve-parameters"
+description = 'Resolve the Docker workflow build parameters'
+run = 'task ci:docker:resolve-parameters'
 depends = []
 
 [tasks.'ci:docker:verify-preview-private']
-description = "Verify that the Docker preview package is private"
-run = "task ci:docker:verify-preview-private"
+description = 'Verify that the Docker preview package is private'
+run = 'task ci:docker:verify-preview-private'
 depends = []
 
 [tasks.'ci:docker:detect-dockerhub']
-description = "Detect Docker Hub credentials for the Docker workflow"
-run = "task ci:docker:detect-dockerhub"
+description = 'Detect Docker Hub credentials for the Docker workflow'
+run = 'task ci:docker:detect-dockerhub'
 depends = []
 
 [tasks.'ci:docker:resolve-targets']
-description = "Resolve the Docker workflow image targets"
-run = "task ci:docker:resolve-targets"
+description = 'Resolve the Docker workflow image targets'
+run = 'task ci:docker:resolve-targets'
 depends = []
 
 [tasks.'ci:docker:write-summary']
-description = "Write the Docker workflow summary"
-run = "task ci:docker:write-summary"
+description = 'Write the Docker workflow summary'
+run = 'task ci:docker:write-summary'
 depends = []
 
 [tasks.'ci:release:validate-request']
-description = "Validate the release workflow request"
-run = "task ci:release:validate-request"
+description = 'Validate the release workflow request'
+run = 'task ci:release:validate-request'
 depends = []
 
 [tasks.'ci:release:detect-release-state']
-description = "Detect the current GitHub Release state"
-run = "task ci:release:detect-release-state"
+description = 'Detect the current GitHub Release state'
+run = 'task ci:release:detect-release-state'
 depends = []
 
 [tasks.'ci:release:reserve-test-version']
-description = "Reserve or recover a private test version"
-run = "task ci:release:reserve-test-version"
+description = 'Reserve or recover a private test version'
+run = 'task ci:release:reserve-test-version'
 depends = []
 
 [tasks.'ci:release:calculate-version']
-description = "Calculate the release workflow version"
-run = "task ci:release:calculate-version"
+description = 'Calculate the release workflow version'
+run = 'task ci:release:calculate-version'
 depends = []
 
 [tasks.'ci:release:commit-version']
-description = "Commit the official release version"
-run = "task ci:release:commit-version"
+description = 'Commit the official release version'
+run = 'task ci:release:commit-version'
 depends = []
 
 [tasks.'ci:release:resolve-source']
-description = "Resolve the release workflow build source"
-run = "task ci:release:resolve-source"
+description = 'Resolve the release workflow build source'
+run = 'task ci:release:resolve-source'
 depends = []
 
 [tasks.'ci:release:write-prepare-summary']
-description = "Write the release preparation summary"
-run = "task ci:release:write-prepare-summary"
+description = 'Write the release preparation summary'
+run = 'task ci:release:write-prepare-summary'
 depends = []
 
 [tasks.'ci:release:collect-electron-artifacts']
-description = "Collect and validate Electron release artifacts"
-run = "task ci:release:collect-electron-artifacts"
+description = 'Collect and validate Electron release artifacts'
+run = 'task ci:release:collect-electron-artifacts'
 depends = []
 
 [tasks.'ci:release:download-test-stages']
-description = "Download private desktop stages from the owned draft"
-run = "task ci:release:download-test-stages"
+description = 'Download private desktop stages from the owned draft'
+run = 'task ci:release:download-test-stages'
 depends = []
 
 [tasks.'ci:release:publish-desktop']
-description = "Publish the desktop GitHub Release"
-run = "task ci:release:publish-desktop"
+description = 'Publish the desktop GitHub Release'
+run = 'task ci:release:publish-desktop'
 depends = []
 
 [tasks.'ci:release:write-desktop-summary']
-description = "Write the desktop release summary"
-run = "task ci:release:write-desktop-summary"
+description = 'Write the desktop release summary'
+run = 'task ci:release:write-desktop-summary'
 depends = []
 
 [tasks.'ci:release:record-test-docker']
-description = "Record the private preview image on its test reservation"
-run = "task ci:release:record-test-docker"
+description = 'Record the private preview image on its test reservation'
+run = 'task ci:release:record-test-docker'
 depends = []
 
 [tasks.'ci:release:tag-docker-release']
-description = "Tag a Docker-only release"
-run = "task ci:release:tag-docker-release"
-depends = []
-
-[tasks.'core:build']
-dir = "apps/core"
-run = "pnpm --dir ../.. core:build"
-depends = []
-
-[tasks.'core:dev']
-dir = "apps/core"
-run = "task --dir ../.. dev:web"
-depends = []
-
-[tasks.'core:check']
-dir = "apps/core"
-run = "go vet ./..."
-depends = []
-
-[tasks.'docs:build']
-dir = "docs"
-run = "task --dir .. build:docs"
-depends = []
-
-[tasks.'docs:preview']
-dir = "docs"
-run = "pnpm run docs:preview"
+description = 'Tag a Docker-only release'
+run = 'task ci:release:tag-docker-release'
 depends = []
 
 [tools]
@@ -503,16 +549,3 @@ go = '1.27.4'
 node = '24.14.1'
 pnpm = '11.23.0'
 task = '3.51.1'
-
-
-[tasks.'ci:release:prepare-recovery']
-description = 'Validate provenance before resuming an existing beta release'
-run = 'task ci:release:prepare-recovery'
-depends = []
-
-[tasks.'ci:release:apply-recovery-tooling']
-description = 'Restore the original product commit with reviewed packaging tooling'
-run = 'task ci:release:apply-recovery-tooling'
-depends = []
-
-# one:managed-v1 {"[\"min_version\"]":"ad6f97160bb76deb7c728963622863da4c533663e12165c59d9fd9330611ddc4","[\"monorepo\",\"config_roots\"]":"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945","[\"monorepo\",\"lockfile\"]":"fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa","[\"monorepo_root\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"browser-extension:build\",\"depends\"]":"99e32fbdae0f7675e6acb9d4f44eeabff412ac1b8920de88141f8d8a0008ae1a","[\"tasks\",\"browser-extension:build\",\"dir\"]":"bf381a7b0f10dc157a3e28a8a027a06a8f8cbd982d79f69da3fa14dbef29b6e5","[\"tasks\",\"browser-extension:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"browser-extension:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"browser-extension:dev\",\"depends\"]":"99e32fbdae0f7675e6acb9d4f44eeabff412ac1b8920de88141f8d8a0008ae1a","[\"tasks\",\"browser-extension:dev\",\"dir\"]":"bf381a7b0f10dc157a3e28a8a027a06a8f8cbd982d79f69da3fa14dbef29b6e5","[\"tasks\",\"browser-extension:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"browser-extension:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"browser-extension:lint\",\"dir\"]":"bf381a7b0f10dc157a3e28a8a027a06a8f8cbd982d79f69da3fa14dbef29b6e5","[\"tasks\",\"browser-extension:lint\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"browser-extension:lint\",\"run\"]":"300487aff7ad5c9e32e3f0861154e2cb85d33e46a8c1cb8ea91a4258a1eca83b","[\"tasks\",\"browser-extension:type:check\",\"dir\"]":"bf381a7b0f10dc157a3e28a8a027a06a8f8cbd982d79f69da3fa14dbef29b6e5","[\"tasks\",\"browser-extension:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"browser-extension:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tasks\",\"build\",\"depends\"]":"c302cf7887b776e12640a89f30c6089a9fd350ccdd11ddd4a644b2ec396eab1a","[\"tasks\",\"common:build\",\"dir\"]":"c6b856da784a031d70f79c546078b860f82b62e1427afda4951ddc2bd3cdb4be","[\"tasks\",\"common:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"common:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"common:dev\",\"dir\"]":"c6b856da784a031d70f79c546078b860f82b62e1427afda4951ddc2bd3cdb4be","[\"tasks\",\"common:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"common:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"common:type:check\",\"dir\"]":"c6b856da784a031d70f79c546078b860f82b62e1427afda4951ddc2bd3cdb4be","[\"tasks\",\"common:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"common:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tasks\",\"core-sdk:build\",\"dir\"]":"5c8cba40bd274e42bffa767ed0a897e3495aaf629e8d613e96a563cd0bca4358","[\"tasks\",\"core-sdk:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"core-sdk:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"core-sdk:dev\",\"dir\"]":"5c8cba40bd274e42bffa767ed0a897e3495aaf629e8d613e96a563cd0bca4358","[\"tasks\",\"core-sdk:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"core-sdk:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"core-sdk:typecheck\",\"dir\"]":"5c8cba40bd274e42bffa767ed0a897e3495aaf629e8d613e96a563cd0bca4358","[\"tasks\",\"core-sdk:typecheck\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"core-sdk:typecheck\",\"run\"]":"42c8b8badb1a25120a0f12d4d5600f3256340d5d2080097f74fbef361548ceb7","[\"tasks\",\"dev\",\"depends\"]":"41d2b9e9993fc788b5be59ddaabf1617652a51835d864aa8e4a1dfa87537510d","[\"tasks\",\"docs:docs:build\",\"dir\"]":"5310eeb1d153dad19cd89e627b129d763e0cb2029f901c1a54fcc70478405c04","[\"tasks\",\"docs:docs:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"docs:docs:build\",\"run\"]":"2d853478b29f43f76f1402c6b5c04e6891595e6b76aa9f9cd245f832d8b3e9ce","[\"tasks\",\"docs:docs:dev\",\"dir\"]":"5310eeb1d153dad19cd89e627b129d763e0cb2029f901c1a54fcc70478405c04","[\"tasks\",\"docs:docs:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"docs:docs:dev\",\"run\"]":"a200b9f2f1bfb60ae9ce73927e1c2b87858f9f5d6b777e7dfc9f147e6ad3602c","[\"tasks\",\"docs:docs:preview\",\"dir\"]":"5310eeb1d153dad19cd89e627b129d763e0cb2029f901c1a54fcc70478405c04","[\"tasks\",\"docs:docs:preview\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"docs:docs:preview\",\"run\"]":"f1e9385e22991a348cfe98f8176e84a3c78e923ecad737c8b1415df1af13a87d","[\"tasks\",\"electron-preload:build\",\"depends\"]":"99e32fbdae0f7675e6acb9d4f44eeabff412ac1b8920de88141f8d8a0008ae1a","[\"tasks\",\"electron-preload:build\",\"dir\"]":"ac3ea2fd04652f5218c885b80b4e28f7d06a018ba8c1c2e03423010acc3af959","[\"tasks\",\"electron-preload:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron-preload:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"electron-preload:dev\",\"depends\"]":"99e32fbdae0f7675e6acb9d4f44eeabff412ac1b8920de88141f8d8a0008ae1a","[\"tasks\",\"electron-preload:dev\",\"dir\"]":"ac3ea2fd04652f5218c885b80b4e28f7d06a018ba8c1c2e03423010acc3af959","[\"tasks\",\"electron-preload:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron-preload:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"electron-preload:lint\",\"dir\"]":"ac3ea2fd04652f5218c885b80b4e28f7d06a018ba8c1c2e03423010acc3af959","[\"tasks\",\"electron-preload:lint\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron-preload:lint\",\"run\"]":"300487aff7ad5c9e32e3f0861154e2cb85d33e46a8c1cb8ea91a4258a1eca83b","[\"tasks\",\"electron-preload:type:check\",\"dir\"]":"ac3ea2fd04652f5218c885b80b4e28f7d06a018ba8c1c2e03423010acc3af959","[\"tasks\",\"electron-preload:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron-preload:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tasks\",\"electron:build\",\"depends\"]":"a7fdb30fdd6294b923971d22463705f5710404034c52d0d608a9d9e349da6be9","[\"tasks\",\"electron:build\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"electron:clean\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:clean\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:clean\",\"run\"]":"4bbbeed21465ad357c0b3321c510d5fc6b5f9bc23f1dab30a6f8afbe647d10c3","[\"tasks\",\"electron:dev\",\"depends\"]":"a7fdb30fdd6294b923971d22463705f5710404034c52d0d608a9d9e349da6be9","[\"tasks\",\"electron:dev\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"electron:icons\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:icons\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:icons\",\"run\"]":"f9999fc358269c1e46981352639e8e9470567efedbc350e7dddbc9bbca4ade65","[\"tasks\",\"electron:lint\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:lint\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:lint\",\"run\"]":"300487aff7ad5c9e32e3f0861154e2cb85d33e46a8c1cb8ea91a4258a1eca83b","[\"tasks\",\"electron:pack\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:pack\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:pack\",\"run\"]":"ff5e09eba8dd3a69adde41d74208c7f4fe176d459c9ffb74c48dfcf3b5d15d19","[\"tasks\",\"electron:release\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:release\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:release\",\"run\"]":"5d45f12b083611d4eea8983f29c09199a26ce616998310af2e0a089ad1c1511a","[\"tasks\",\"electron:type:check\",\"dir\"]":"9573edd0e95dc99f4f6acd074c2ebbf451832df1ff8e50e20be0c253e1ced992","[\"tasks\",\"electron:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"electron:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tasks\",\"extension:build\",\"depends\"]":"ff4de6b509fa241a130ac24e45eda1d7ca167b23c176204ab42ab1b1f30913e5","[\"tasks\",\"extension:build\",\"dir\"]":"a902faa7307512e7bd218d3e883ff9ecf0de95434e9c35068f856af8cb84afe2","[\"tasks\",\"extension:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"extension:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"extension:dev\",\"depends\"]":"ff4de6b509fa241a130ac24e45eda1d7ca167b23c176204ab42ab1b1f30913e5","[\"tasks\",\"extension:dev\",\"dir\"]":"a902faa7307512e7bd218d3e883ff9ecf0de95434e9c35068f856af8cb84afe2","[\"tasks\",\"extension:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"extension:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"extension:lint\",\"dir\"]":"a902faa7307512e7bd218d3e883ff9ecf0de95434e9c35068f856af8cb84afe2","[\"tasks\",\"extension:lint\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"extension:lint\",\"run\"]":"300487aff7ad5c9e32e3f0861154e2cb85d33e46a8c1cb8ea91a4258a1eca83b","[\"tasks\",\"extension:pack\",\"dir\"]":"a902faa7307512e7bd218d3e883ff9ecf0de95434e9c35068f856af8cb84afe2","[\"tasks\",\"extension:pack\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"extension:pack\",\"run\"]":"ff5e09eba8dd3a69adde41d74208c7f4fe176d459c9ffb74c48dfcf3b5d15d19","[\"tasks\",\"extension:type:check\",\"dir\"]":"a902faa7307512e7bd218d3e883ff9ecf0de95434e9c35068f856af8cb84afe2","[\"tasks\",\"extension:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"extension:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tasks\",\"extension:verify:build-artifacts\",\"dir\"]":"a902faa7307512e7bd218d3e883ff9ecf0de95434e9c35068f856af8cb84afe2","[\"tasks\",\"extension:verify:build-artifacts\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"extension:verify:build-artifacts\",\"run\"]":"c1d16e25c33fc38b94d6ea927f7471e9f8e479e4ece8dc213a5b86aadde54802","[\"tasks\",\"player-ui:build\",\"dir\"]":"c42c98f52252155823d43e48dfbbe3d4a9d2e3e64cda8ff122b3107e3faacfcc","[\"tasks\",\"player-ui:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"player-ui:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"player-ui:dev\",\"dir\"]":"c42c98f52252155823d43e48dfbbe3d4a9d2e3e64cda8ff122b3107e3faacfcc","[\"tasks\",\"player-ui:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"player-ui:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"player-ui:lint\",\"dir\"]":"c42c98f52252155823d43e48dfbbe3d4a9d2e3e64cda8ff122b3107e3faacfcc","[\"tasks\",\"player-ui:lint\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"player-ui:lint\",\"run\"]":"300487aff7ad5c9e32e3f0861154e2cb85d33e46a8c1cb8ea91a4258a1eca83b","[\"tasks\",\"player-ui:preview\",\"dir\"]":"c42c98f52252155823d43e48dfbbe3d4a9d2e3e64cda8ff122b3107e3faacfcc","[\"tasks\",\"player-ui:preview\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"player-ui:preview\",\"run\"]":"f08ab7c03f384e09bfb088007fc8f6f88256397166afdee8fae035f81fe85caf","[\"tasks\",\"service-runner:build\",\"dir\"]":"0a5338c0f2f393502e53efe7a8093b11ccb89ddb94c260680e4275af8db0db5a","[\"tasks\",\"service-runner:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"service-runner:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"service-runner:dev\",\"dir\"]":"0a5338c0f2f393502e53efe7a8093b11ccb89ddb94c260680e4275af8db0db5a","[\"tasks\",\"service-runner:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"service-runner:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"service-runner:typecheck\",\"dir\"]":"0a5338c0f2f393502e53efe7a8093b11ccb89ddb94c260680e4275af8db0db5a","[\"tasks\",\"service-runner:typecheck\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"service-runner:typecheck\",\"run\"]":"42c8b8badb1a25120a0f12d4d5600f3256340d5d2080097f74fbef361548ceb7","[\"tasks\",\"tooling:type:check\",\"dir\"]":"e1eb7bf403323c2ca36bcfbc4ccae83bb8cd4f2c757de7b646c5c9bc0f8dd332","[\"tasks\",\"tooling:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"tooling:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tasks\",\"ui:build\",\"depends\"]":"d985a138582cfe3e8193f690f146e41cfdf067b0dbcd038b0a99754f832e3071","[\"tasks\",\"ui:build\",\"dir\"]":"7f5cec51f67df682374a11948c1cc4baaf1e3a01ff695b82f3b8465cbd2653a1","[\"tasks\",\"ui:build\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"ui:build\",\"run\"]":"44a8f3ee49af693fc75b0602e60d514f939e9a7c03807f8009a8da4bf72c55b7","[\"tasks\",\"ui:dev\",\"depends\"]":"d985a138582cfe3e8193f690f146e41cfdf067b0dbcd038b0a99754f832e3071","[\"tasks\",\"ui:dev\",\"dir\"]":"7f5cec51f67df682374a11948c1cc4baaf1e3a01ff695b82f3b8465cbd2653a1","[\"tasks\",\"ui:dev\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"ui:dev\",\"run\"]":"09fae686663623cc05ddba7b868aded9993ec812b0fe57a9a8df97bd4869b906","[\"tasks\",\"ui:lint\",\"dir\"]":"7f5cec51f67df682374a11948c1cc4baaf1e3a01ff695b82f3b8465cbd2653a1","[\"tasks\",\"ui:lint\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"ui:lint\",\"run\"]":"300487aff7ad5c9e32e3f0861154e2cb85d33e46a8c1cb8ea91a4258a1eca83b","[\"tasks\",\"ui:report\",\"dir\"]":"7f5cec51f67df682374a11948c1cc4baaf1e3a01ff695b82f3b8465cbd2653a1","[\"tasks\",\"ui:report\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"ui:report\",\"run\"]":"9b70bc1adf10c4a8157305db6dfd2c28d634e9aac46e602bed7f12dc121576f6","[\"tasks\",\"ui:type:check\",\"dir\"]":"7f5cec51f67df682374a11948c1cc4baaf1e3a01ff695b82f3b8465cbd2653a1","[\"tasks\",\"ui:type:check\",\"raw_args\"]":"b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b","[\"tasks\",\"ui:type:check\",\"run\"]":"2f4b72684b46744cb185ceb5550b21c54c7eb75bcec31ce19f3ce4d5fe49ae6e","[\"tools\",\"go\"]":"10c5735455ef7a8e0988966e1b872e03d2f0749226d096ea80a51776c4f74429","[\"tools\",\"node\"]":"ff99eb15dd2c5c11fa4ad7d9ba14d3d74297ce149d5142f7c26656caf60062b2","[\"tools\",\"pnpm\"]":"6f9bf9d402bd859d2ca0fef5a95b11f86e4649daa09aafa490345060d7c3dffa","[\"tools\",\"task\"]":"1356a2b6b1160821fca517ff7bac3845ec646e6cfd1e71e067ddab020d998803"}

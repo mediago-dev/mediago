@@ -70,7 +70,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
 
       - name: Validate source and targets
         id: targets
@@ -226,7 +226,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
 
       - name: Download platform artifacts
         if: inputs.release_channel != 'test'
@@ -309,7 +309,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
 
       - name: Create version tag
         shell: bash
@@ -348,7 +348,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
 
       - name: Update private reservation
         env:

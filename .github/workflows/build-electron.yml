@@ -94,7 +94,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
 
       - name: Validate inputs
         env:
@@ -161,19 +161,28 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
           cache: "pnpm"
+
+      - name: Cache runtime dependencies
+        uses: actions/cache@v5
+        with:
+          path: .deps
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/tooling/manifests/runtime-deps.json') }}
+
+      - name: Cache Turbo build outputs
+        uses: actions/cache@v5
+        with:
+          path: .turbo
+          key: turbo-desktop-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            turbo-desktop-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Apply build version
         env:
           BUILD_VERSION: ${{ inputs.version }}
           RUN_MODE: ${{ inputs.run_mode }}
         run: task ci:desktop:apply-version
-
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -244,19 +253,28 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
           cache: "pnpm"
+
+      - name: Cache runtime dependencies
+        uses: actions/cache@v5
+        with:
+          path: .deps
+          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/tooling/manifests/runtime-deps.json') }}
+
+      - name: Cache Turbo build outputs
+        uses: actions/cache@v5
+        with:
+          path: .turbo
+          key: turbo-desktop-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            turbo-desktop-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Apply private build version
         env:
           BUILD_VERSION: ${{ inputs.version }}
           RUN_MODE: test
         run: task ci:desktop:apply-version
-
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
 
       - name: Setup Go
         uses: actions/setup-go@v7

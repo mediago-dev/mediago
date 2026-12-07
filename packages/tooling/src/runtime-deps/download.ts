@@ -202,6 +202,7 @@ async function main(): Promise<void> {
   const requestedToolNames = selectToolsFromArgs(argv, Object.keys(manifest));
   const explicitPlatform = explicitPlatformFromArgs(argv);
   const isAll = argv.includes("--all");
+  const verify = argv.includes("--verify");
   const platformKeys: readonly RuntimePlatform[] = isAll
     ? SUPPORTED_RUNTIME_PLATFORMS
     : [explicitPlatform ?? platformKeyFor(process.platform, process.arch)];
@@ -217,6 +218,7 @@ async function main(): Promise<void> {
     manifest,
     selectedToolNames: requestedToolNames,
     platformKeys,
+    verify,
     prepareCandidate,
   });
   console.log("\n✅ Done!");

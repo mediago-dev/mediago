@@ -16,20 +16,12 @@ toolchain = "node"
 path = "apps/ui"
 toolchain = "node"
 
-[projects.player-ui]
-path = "apps/player-ui"
-toolchain = "node"
-
 [projects.docs]
 path = "docs"
 toolchain = "node"
 
 [projects.common]
 path = "packages/common"
-toolchain = "node"
-
-[projects.core-sdk]
-path = "packages/core-sdk"
 toolchain = "node"
 
 [projects.browser-extension]
@@ -42,10 +34,6 @@ toolchain = "node"
 
 [projects.extension]
 path = "packages/mediago-extension"
-toolchain = "node"
-
-[projects.service-runner]
-path = "packages/node-service"
 toolchain = "node"
 
 [projects.tooling]

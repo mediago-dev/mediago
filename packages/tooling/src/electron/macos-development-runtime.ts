@@ -25,6 +25,8 @@ export interface MacOSDevelopmentRuntimeManifest {
   architecture: string;
   electronVersion: string;
   executablePath: string;
+  executableSize?: number;
+  executableMtimeMs?: number;
   productName: string;
   signingMode: typeof AD_HOC_SIGNING_MODE;
 }
@@ -87,9 +89,27 @@ export async function prepareMacOSDevelopmentRuntime(
   ).catch(() => undefined);
   if (cached && manifestsMatch(cached, manifest)) {
     try {
-      await fs.access(cached.executablePath);
+      const [execStat] = await Promise.all([
+        fs.stat(cached.executablePath),
+        fs.access(path.join(cached.appPath, "Contents", "Info.plist")),
+      ]);
+      const mtimeMs = Math.trunc(execStat.mtimeMs);
+      const fastStatMatches =
+        !process.env.MEDIAGO_VERIFY_RUNTIME &&
+        execStat.isFile() &&
+        cached.executableSize === execStat.size &&
+        cached.executableMtimeMs === mtimeMs;
+      if (fastStatMatches) {
+        return cached;
+      }
       verifySignedRuntime(cached, dependencies);
-      return cached;
+      const stamped: MacOSDevelopmentRuntimeManifest = {
+        ...cached,
+        executableSize: execStat.size,
+        executableMtimeMs: mtimeMs,
+      };
+      await writeManifest(options.cacheRoot, stamped);
+      return stamped;
     } catch {
       // Rebuild a stale or invalid cached runtime below.
     }
@@ -126,8 +146,14 @@ export async function prepareMacOSDevelopmentRuntime(
     await fs.rm(appPath, { recursive: true, force: true });
     await fs.rename(temporaryApp, appPath);
     verifySignedRuntime(manifest, dependencies);
-    await writeManifest(options.cacheRoot, manifest);
-    return manifest;
+    const execStat = await fs.stat(manifest.executablePath);
+    const stampedManifest: MacOSDevelopmentRuntimeManifest = {
+      ...manifest,
+      executableSize: execStat.size,
+      executableMtimeMs: Math.trunc(execStat.mtimeMs),
+    };
+    await writeManifest(options.cacheRoot, stampedManifest);
+    return stampedManifest;
   } finally {
     await fs.rm(temporaryDirectory, { recursive: true, force: true });
   }

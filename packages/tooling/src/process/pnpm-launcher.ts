@@ -1,14 +1,5 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { SENTINEL_VALUE } from "./bundle-env-values.ts";
-import { isErrno } from "./bundle-env-transaction-files.ts";
-
-export {
-  createWindowsTreeKillCommand,
-  terminateProcessTree,
-} from "./bundle-env-process-tree.ts";
 
 export type PnpmProbeResult =
   | { isFile: boolean; realPath: string; shimTarget?: string }
@@ -27,73 +18,13 @@ function isJavaScriptEntrypoint(
   return pathApi.isAbsolute(filename) && /\.(?:[cm]?js)$/i.test(filename);
 }
 
-async function resolveJavaScriptEntrypoint(
-  candidate: string,
-  pathApi: PlatformPath,
-  probe: (candidate: string) => Promise<PnpmProbeResult>,
-): Promise<string | undefined> {
-  const shim = await probe(candidate);
-  if (!shim?.isFile || !pathApi.isAbsolute(shim.realPath)) return undefined;
-  if (isJavaScriptEntrypoint(shim.realPath, pathApi)) return shim.realPath;
-
-  if (shim.shimTarget) {
-    const target = pathApi.isAbsolute(shim.shimTarget)
-      ? shim.shimTarget
-      : pathApi.resolve(pathApi.dirname(shim.realPath), shim.shimTarget);
-    if (isJavaScriptEntrypoint(target, pathApi)) {
-      const declaredEntrypoint = await probe(target);
-      if (
-        declaredEntrypoint?.isFile &&
-        isJavaScriptEntrypoint(declaredEntrypoint.realPath, pathApi) &&
-        isPnpmSelfUpdateEntrypoint(
-          shim.realPath,
-          declaredEntrypoint.realPath,
-          pathApi,
-        )
-      ) {
-        return declaredEntrypoint.realPath;
-      }
-    }
-  }
-
-  const directories = [
-    pathApi.dirname(shim.realPath),
-    pathApi.dirname(candidate),
-  ];
-  const adjacentCandidates = directories.flatMap((directory) => [
-    pathApi.join(directory, "node_modules", "pnpm", "bin", "pnpm.cjs"),
-    pathApi.join(directory, "node_modules", "pnpm", "bin", "pnpm.mjs"),
-    pathApi.join(directory, "node_modules", "corepack", "dist", "pnpm.js"),
-    pathApi.join(
-      directory,
-      "..",
-      "lib",
-      "node_modules",
-      "pnpm",
-      "bin",
-      "pnpm.cjs",
-    ),
-    pathApi.join(
-      directory,
-      "..",
-      "lib",
-      "node_modules",
-      "pnpm",
-      "bin",
-      "pnpm.mjs",
-    ),
-  ]);
-  for (const adjacentCandidate of new Set(adjacentCandidates)) {
-    // oxlint-disable-next-line no-await-in-loop -- Resolution stops at the first trusted regular entrypoint.
-    const adjacent = await probe(adjacentCandidate);
-    if (
-      adjacent?.isFile &&
-      isJavaScriptEntrypoint(adjacent.realPath, pathApi)
-    ) {
-      return adjacent.realPath;
-    }
-  }
-  return undefined;
+function isErrno(error: unknown, code: string): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === code
+  );
 }
 
 function isPnpmSelfUpdateEntrypoint(
@@ -153,6 +84,75 @@ function isPnpmSelfUpdateEntrypoint(
   return toolsEntrypoint || isolatedGlobalEntrypoint || isolatedStoreEntrypoint;
 }
 
+async function resolveJavaScriptEntrypoint(
+  candidate: string,
+  pathApi: PlatformPath,
+  probe: (candidate: string) => Promise<PnpmProbeResult>,
+): Promise<string | undefined> {
+  const shim = await probe(candidate);
+  if (!shim?.isFile || !pathApi.isAbsolute(shim.realPath)) return undefined;
+  if (isJavaScriptEntrypoint(shim.realPath, pathApi)) return shim.realPath;
+
+  if (shim.shimTarget) {
+    const target = pathApi.isAbsolute(shim.shimTarget)
+      ? shim.shimTarget
+      : pathApi.resolve(pathApi.dirname(shim.realPath), shim.shimTarget);
+    if (isJavaScriptEntrypoint(target, pathApi)) {
+      const declaredEntrypoint = await probe(target);
+      if (
+        declaredEntrypoint?.isFile &&
+        isJavaScriptEntrypoint(declaredEntrypoint.realPath, pathApi) &&
+        isPnpmSelfUpdateEntrypoint(
+          shim.realPath,
+          declaredEntrypoint.realPath,
+          pathApi,
+        )
+      ) {
+        return declaredEntrypoint.realPath;
+      }
+    }
+  }
+
+  const directories = [
+    pathApi.dirname(shim.realPath),
+    pathApi.dirname(candidate),
+  ];
+  const adjacentCandidates = directories.flatMap((directory) => [
+    pathApi.join(directory, "node_modules", "pnpm", "bin", "pnpm.cjs"),
+    pathApi.join(directory, "node_modules", "pnpm", "bin", "pnpm.mjs"),
+    pathApi.join(directory, "node_modules", "corepack", "dist", "pnpm.js"),
+    pathApi.join(
+      directory,
+      "..",
+      "lib",
+      "node_modules",
+      "pnpm",
+      "bin",
+      "pnpm.cjs",
+    ),
+    pathApi.join(
+      directory,
+      "..",
+      "lib",
+      "node_modules",
+      "pnpm",
+      "bin",
+      "pnpm.mjs",
+    ),
+  ]);
+  for (const adjacentCandidate of new Set(adjacentCandidates)) {
+    // oxlint-disable-next-line no-await-in-loop -- Stops at first valid entrypoint.
+    const adjacent = await probe(adjacentCandidate);
+    if (
+      adjacent?.isFile &&
+      isJavaScriptEntrypoint(adjacent.realPath, pathApi)
+    ) {
+      return adjacent.realPath;
+    }
+  }
+  return undefined;
+}
+
 export async function resolvePnpmEntrypoint(options: {
   environment: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
@@ -188,7 +188,7 @@ export async function resolvePnpmEntrypoint(options: {
     options.platform === "win32" ? ["pnpm.cmd", "pnpm"] : ["pnpm"];
   for (const directory of new Set(directories)) {
     for (const shimName of shimNames) {
-      // oxlint-disable-next-line no-await-in-loop -- Resolution order preserves PATH precedence.
+      // oxlint-disable-next-line no-await-in-loop -- Preserves PATH precedence.
       const entrypoint = await resolveJavaScriptEntrypoint(
         pathApi.join(directory, shimName),
         pathApi,
@@ -262,94 +262,4 @@ async function readPnpmShimTarget(
   } finally {
     await handle.close();
   }
-}
-
-export function runPnpm(options: {
-  args: string[];
-  cwd: string;
-  entrypoint: string;
-  environment: NodeJS.ProcessEnv;
-  setActiveChild: (child: ChildProcess | undefined) => void;
-}): Promise<void> {
-  const launcher = createPnpmLauncher({
-    args: options.args,
-    entrypoint: options.entrypoint,
-    nodeExecutable: process.execPath,
-    platform: process.platform,
-  });
-  return new Promise((resolve, reject) => {
-    const child = spawn(launcher.command, launcher.args, {
-      cwd: options.cwd,
-      detached: process.platform !== "win32",
-      env: options.environment,
-      shell: false,
-      stdio: "inherit",
-    });
-    options.setActiveChild(child);
-    child.once("error", (error) => {
-      options.setActiveChild(undefined);
-      reject(error);
-    });
-    child.once("exit", (code, signal) => {
-      options.setActiveChild(undefined);
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      reject(
-        new Error(
-          `${launcher.command} ${launcher.args.join(" ")} failed with ${
-            signal ? `signal ${signal}` : `exit code ${String(code)}`
-          }`,
-        ),
-      );
-    });
-  });
-}
-
-async function fileContainsSentinel(filename: string): Promise<boolean> {
-  const needle = Buffer.from(SENTINEL_VALUE);
-  let tail = Buffer.alloc(0);
-  for await (const value of createReadStream(filename, {
-    highWaterMark: 64 * 1024,
-  })) {
-    const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
-    const searchable = tail.length === 0 ? chunk : Buffer.concat([tail, chunk]);
-    if (searchable.includes(needle)) return true;
-    tail = searchable.subarray(
-      Math.max(0, searchable.length - needle.length + 1),
-    );
-  }
-  return false;
-}
-
-export async function filesContainingSentinel(
-  directory: string,
-): Promise<string[]> {
-  const directoryStat = await fs.lstat(directory);
-  if (directoryStat.isSymbolicLink()) {
-    throw new Error(`Bundle directory is a symbolic link: ${directory}`);
-  }
-  if (!directoryStat.isDirectory()) {
-    throw new Error(`Bundle scan root must be a directory: ${directory}`);
-  }
-
-  const matches: string[] = [];
-  const entries = (await fs.readdir(directory)).toSorted();
-  for (const entry of entries) {
-    const filename = path.join(directory, entry);
-    // oxlint-disable-next-line no-await-in-loop -- Sequential traversal bounds open files and validates each entry before use.
-    const stat = await fs.lstat(filename);
-    if (stat.isSymbolicLink()) {
-      throw new Error(`Bundle entry is a symbolic link: ${filename}`);
-    }
-    if (stat.isDirectory()) {
-      // oxlint-disable-next-line no-await-in-loop -- Recursive scans remain sequential to bound file descriptors.
-      matches.push(...(await filesContainingSentinel(filename)));
-    } else if (stat.isFile()) {
-      // oxlint-disable-next-line no-await-in-loop -- Only one bundle stream is open at a time.
-      if (await fileContainsSentinel(filename)) matches.push(filename);
-    }
-  }
-  return matches;
 }

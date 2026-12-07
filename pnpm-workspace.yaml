@@ -1,5 +1,4 @@
 packages:
-  - app
   - docs
   - apps/*
   - packages/**
@@ -56,7 +55,6 @@ minimumReleaseAgeExclude:
   - "@oxlint/binding-win32-ia32-msvc@1.80.0"
   - "@oxlint/binding-win32-x64-msvc@1.80.0"
   - "@types/node@26.3.0"
-  - electron@44.0.0
   - lucide-react@1.34.0
   - oxfmt@0.65.0
   - oxlint@1.80.0

@@ -27,8 +27,18 @@ jobs:
           run_install: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
           cache: pnpm
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/core/go.mod
+          cache-dependency-path: apps/core/go.sum
+      - uses: actions/cache@v5
+        with:
+          path: .turbo
+          key: turbo-ci-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-ci-${{ runner.os }}-
       - run: task ci:quality
 
   pr-gate:

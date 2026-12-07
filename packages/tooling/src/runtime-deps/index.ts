@@ -1,8 +1,6 @@
 export { selectToolsFromArgs } from "./args.ts";
 export {
   DEPENDENCY_TOOL_NAMES,
-  E2E_TOOLS,
-  MEDIA_INTEGRATION_TOOLS,
   RUNTIME_TOOLS,
   SUPPORTED_RUNTIME_PLATFORMS,
   dependencyExecutableName,

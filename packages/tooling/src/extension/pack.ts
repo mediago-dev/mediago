@@ -31,7 +31,7 @@ interface PkgJson {
 
 function readVersion(): string {
   const pkg = JSON.parse(
-    readFileSync(join(extDir, "package.json"), "utf8"),
+    readFileSync(join(root, "apps", "electron", "app", "package.json"), "utf8"),
   ) as PkgJson;
   return pkg.version ?? "0.0.0";
 }
