@@ -3,8 +3,17 @@ import { findPageAdapter } from "./site-adapters/registry";
 
 const RUNTIME_CLEANUP_KEY = "__mediagoPageRuntimeCleanup__";
 
+type PageBridge = {
+  submitDownloadCandidate?: (candidate: {
+    url: string;
+    name: string;
+    type: string;
+  }) => Promise<void> | void;
+};
+
 type RuntimeWindow = Window & {
   [RUNTIME_CLEANUP_KEY]?: () => void;
+  mediagoPageBridge?: PageBridge;
 };
 
 const runtimeWindow = window as RuntimeWindow;
@@ -15,18 +24,20 @@ if (adapter && !runtimeWindow[RUNTIME_CLEANUP_KEY]) {
     adapter,
     document,
     transport(candidate) {
-      window.electron.browser.showDownloadDialog([candidate]);
+      void runtimeWindow.mediagoPageBridge?.submitDownloadCandidate?.(
+        candidate,
+      );
     },
   });
 
   const cleanup = () => {
     stopRuntime();
-    window.removeEventListener("unload", cleanup);
+    window.removeEventListener("pagehide", cleanup);
     if (runtimeWindow[RUNTIME_CLEANUP_KEY] === cleanup) {
       delete runtimeWindow[RUNTIME_CLEANUP_KEY];
     }
   };
 
   runtimeWindow[RUNTIME_CLEANUP_KEY] = cleanup;
-  window.addEventListener("unload", cleanup, { once: true });
+  window.addEventListener("pagehide", cleanup, { once: true });
 }

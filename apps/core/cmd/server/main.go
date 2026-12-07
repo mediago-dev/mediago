@@ -2,12 +2,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"caorushizi.cn/mediago/internal/api"
 	"caorushizi.cn/mediago/internal/api/handler"
@@ -17,33 +20,6 @@ import (
 	"caorushizi.cn/mediago/internal/mcpserver"
 	"github.com/gin-gonic/gin"
 )
-
-// @title MediaGo Downloader API
-// @version 1.0
-// @description MediaGo multi-task download system API documentation
-// @description Supports M3U8, Bilibili, and Direct download types
-// @description Provides task management, configuration updates, and real-time event streaming
-// @termsOfService http://swagger.io/terms/
-
-// @contact.name API Support
-// @contact.url https://github.com/caorushizi/mediago-core
-// @contact.email support@mediago.local
-
-// @license.name MIT
-// @license.url https://opensource.org/licenses/MIT
-
-// @host localhost:8080
-// @BasePath /api
-// @schemes http https
-
-// @tag.name Health
-// @tag.description Health check endpoints
-// @tag.name Tasks
-// @tag.description Download task management endpoints
-// @tag.name Config
-// @tag.description System configuration endpoints
-// @tag.name Events
-// @tag.description Real-time event streaming endpoints
 
 func main() {
 	if code, handled := core.RunM3U8FFmpeg(os.Args[1:]); handled {
@@ -86,6 +62,7 @@ func registerConfigFlags(fs *flag.FlagSet, cfg *app.AppConfig) {
 	fs.StringVar(&cfg.LogDir, "log-dir", cfg.LogDir, "Log directory")
 	fs.StringVar(&cfg.DepsDir, "deps-dir", cfg.DepsDir, "Directory containing downloader tool binaries")
 	fs.StringVar(&cfg.SchemaPath, "schema-path", cfg.SchemaPath, "Path to the download schema config.json")
+	fs.StringVar(&cfg.Host, "host", cfg.Host, "Server bind host")
 	fs.StringVar(&cfg.Port, "port", cfg.Port, "Server port")
 	fs.StringVar(&cfg.LocalDir, "local-dir", cfg.LocalDir, "Default download directory")
 	fs.BoolVar(&cfg.DeleteSegments, "delete-segments", cfg.DeleteSegments, "Delete segments after download")
@@ -118,7 +95,8 @@ func runServer(rt *app.Runtime) error {
 			}
 		},
 		Modules:             rt.Modules,
-		VideoRoot:           cfg.LocalDir,
+		VideoRoot:           cfg.GetLocalDir(),
+		GetLocalDir:         cfg.GetLocalDir,
 		ElectronBridgeToken: cfg.ElectronBridgeToken,
 		EnvPaths: handler.EnvPaths{
 			ConfigDir: cfg.ConfigDir,
@@ -127,6 +105,8 @@ func runServer(rt *app.Runtime) error {
 		},
 	})
 	defer server.Close()
+	defer rt.Queue.Shutdown()
+
 	store := rt.AppStore.Store()
 	if strings.TrimSpace(store.MCPToken) == "" {
 		token, err := mcpserver.GenerateToken()
@@ -167,5 +147,8 @@ func runServer(rt *app.Runtime) error {
 	gin.SetMode(cfg.GinMode)
 	logger.Infof("Starting HTTP server on %s", addr)
 
-	return server.Run(addr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	return server.RunWithContext(ctx, addr)
 }

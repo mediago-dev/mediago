@@ -20,10 +20,17 @@
         let preferredLanguage = "system";
 
         try {
+          const isDesktop = typeof window.electron !== "undefined";
           const persisted = JSON.parse(
             localStorage.getItem("appstore-storage") || "null",
           )?.state;
-          preferredTheme = persisted?.theme || preferredTheme;
+          const webAppearance = !isDesktop
+            ? JSON.parse(
+                localStorage.getItem("web-appearance-storage") || "null",
+              )?.state
+            : null;
+          preferredTheme =
+            webAppearance?.theme || persisted?.theme || preferredTheme;
           preferredLanguage = persisted?.language || preferredLanguage;
         } catch {
           // Fall back to the operating-system preferences.

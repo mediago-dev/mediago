@@ -1,11 +1,8 @@
-import { provide } from "@inversifyjs/binding-decorators";
-import {
-  type BridgeDiscoveryCompleteParams,
-  type BridgeDiscoveryRequest,
-  type BridgeEventEmitter,
-  MediaGoBridgeClient,
-} from "@mediago/core-sdk";
-import { injectable } from "inversify";
+import type {
+  BridgeDiscoveryCompleteParams,
+  BridgeDiscoveryRequest,
+} from "@mediago/common";
+import { type BridgeEventEmitter, MediaGoBridgeClient } from "./core-client";
 
 export interface DiscoveryBrowserExecutor {
   discover(
@@ -21,8 +18,6 @@ interface ActiveExecution {
   generation: number;
 }
 
-@injectable()
-@provide()
 export class DiscoveryExecutorService {
   private client: MediaGoBridgeClient | null = null;
   private stream: BridgeEventEmitter | null = null;

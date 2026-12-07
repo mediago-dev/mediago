@@ -31,17 +31,6 @@ export const RUNTIME_TOOLS = [
 
 export type DependencyToolName = (typeof RUNTIME_TOOLS)[number];
 
-export const MEDIA_INTEGRATION_TOOLS = [
-  "aria2",
-  "N_m3u8DL-RE",
-  "ffmpeg",
-  "BBDown",
-] as const satisfies readonly DependencyToolName[];
-
-export const E2E_TOOLS = [
-  "aria2",
-] as const satisfies readonly DependencyToolName[];
-
 export const DEPENDENCY_TOOL_NAMES = RUNTIME_TOOLS;
 
 export interface DependencyManifestEntry {

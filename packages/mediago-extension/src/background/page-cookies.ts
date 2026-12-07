@@ -15,13 +15,24 @@ function withCookieHeader(headers: string | undefined, cookie: string): string {
   return retained.filter(Boolean).join("\n");
 }
 
+function isMatchingDomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
 function sessionCookieURL(source: DetectedSource): string | undefined {
-  if (source.type === DownloadType.xiaohongshu) return source.url;
   const url = new URL(source.url);
   if (url.protocol !== "https:") return undefined;
+  const hostname = url.hostname.toLowerCase();
+  if (
+    source.type === DownloadType.xiaohongshu &&
+    (isMatchingDomain(hostname, "xiaohongshu.com") ||
+      isMatchingDomain(hostname, "xhslink.com"))
+  ) {
+    return "https://www.xiaohongshu.com/";
+  }
   if (
     source.type === DownloadType.youtube &&
-    ["douyin.com", "www.douyin.com", "v.douyin.com"].includes(url.hostname)
+    ["douyin.com", "www.douyin.com", "v.douyin.com"].includes(hostname)
   ) {
     return "https://www.douyin.com/";
   }

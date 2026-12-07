@@ -7,7 +7,6 @@
     "./electron/macos-development-runtime": "./src/electron/macos-development-runtime.ts",
     "./electron-artifacts": "./src/electron-artifacts/index.ts",
     "./env": "./src/env/index.ts",
-    "./process": "./src/process/index.ts",
     "./release": "./src/release/index.ts",
     "./runtime-deps": "./src/runtime-deps/index.ts",
     "./vite": "./src/vite/index.ts"

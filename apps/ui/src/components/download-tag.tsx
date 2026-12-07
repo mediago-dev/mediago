@@ -8,11 +8,10 @@ type DownloadTagVariant =
   | "destructive"
   | "muted";
 
-interface DownloadTagProps {
+interface DownloadTagProps extends React.ComponentProps<"div"> {
   icon?: React.ReactNode;
   text: string;
   variant?: DownloadTagVariant;
-  className?: string;
 }
 
 export function DownloadTag({
@@ -20,9 +19,11 @@ export function DownloadTag({
   text,
   variant = "muted",
   className,
+  ...props
 }: DownloadTagProps) {
   return (
     <div
+      {...props}
       className={cn(
         "flex shrink-0 cursor-default flex-row items-center gap-0.5 rounded-sm px-1.5 py-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:stroke-2",
         {

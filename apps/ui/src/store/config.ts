@@ -1,11 +1,9 @@
-import localforage from "localforage";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import { SMART_DOWNLOAD_TYPE, type DownloadFormType } from "./download-dialog";
 
 type State = {
-  // Last download type
   lastIsBatch: boolean;
   lastDownloadTypes: DownloadFormType;
 };
@@ -33,7 +31,6 @@ export const useConfigStore = create<State & Actions>()(
     })),
     {
       name: "config-storage",
-      storage: createJSONStorage(() => localforage),
     },
   ),
 );

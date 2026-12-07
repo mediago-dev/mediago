@@ -32,7 +32,7 @@ interface OverlayDialogState {
 }
 
 export default function OverlayDialog() {
-  const { on, off, browser } = usePlatform();
+  const { on, browser } = usePlatform();
   const dialogId = useId();
   const [dialog, setDialog] = useState<OverlayDialogState>({
     open: false,
@@ -41,8 +41,7 @@ export default function OverlayDialog() {
   });
 
   useEffect(() => {
-    const onShowOverlayDialog = (...args: unknown[]) => {
-      const data = args[1];
+    const onShowOverlayDialog = (data: unknown) => {
       if (!Array.isArray(data) || !isOverlayDownloadTask(data[0])) {
         return;
       }
@@ -60,12 +59,15 @@ export default function OverlayDialog() {
       }));
     };
 
-    on(IpcEvent.browser.showOverlayDialog, onShowOverlayDialog);
+    const unsubscribe = on(
+      IpcEvent.browser.showOverlayDialog,
+      onShowOverlayDialog,
+    );
 
     return () => {
-      off(IpcEvent.browser.showOverlayDialog, onShowOverlayDialog);
+      unsubscribe();
     };
-  }, [on, off]);
+  }, [on]);
 
   const handleOpenChange = (open: boolean) => {
     if (open) return;

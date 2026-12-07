@@ -98,6 +98,22 @@ function queueInspection(
   );
 }
 
+function stripPrivateHeaders(headers: string | undefined): string | undefined {
+  if (!headers) return undefined;
+  const filtered = headers
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => {
+      const name = line.split(":", 1)[0]?.trim().toLowerCase();
+      return (
+        name !== "cookie" &&
+        name !== "authorization" &&
+        name !== "proxy-authorization"
+      );
+    });
+  return filtered.length > 0 ? filtered.join("\n") : undefined;
+}
+
 async function flushInspections(
   tabId: number,
   sources: TabSourceService,
@@ -108,9 +124,20 @@ async function flushInspections(
 
   const generation = tabGenerations.get(tabId) ?? 0;
   const settings = await loadSettings();
-  const inspected = await inspectSources(settings, pending);
+  const sanitizedForInspect = pending.map((source) => ({
+    ...source,
+    headers: stripPrivateHeaders(source.headers),
+  }));
+  const inspected = await inspectSources(settings, sanitizedForInspect);
   if ((tabGenerations.get(tabId) ?? 0) !== generation) return;
-  await sources.addSources(tabId, inspected);
+  // Reattach original headers captured in-browser so explicit user downloads still work.
+  const originalById = new Map(pending.map((source) => [source.id, source]));
+  const merged = inspected.map((source) =>
+    Object.assign({}, source, {
+      headers: originalById.get(source.id)?.headers ?? source.headers,
+    }),
+  );
+  await sources.addSources(tabId, merged);
 }
 
 /* --------------------- request-level (m3u8 / mp4) --------------------- */
@@ -241,6 +268,7 @@ async function handleTabRemoved(
   sources: TabSourceService,
 ): Promise<void> {
   resetPendingInspections(tabId);
+  tabGenerations.delete(tabId);
   await sources.remove(tabId);
 }
 

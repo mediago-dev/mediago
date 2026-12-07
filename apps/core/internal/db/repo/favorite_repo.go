@@ -2,6 +2,7 @@ package repo
 
 import (
 	"errors"
+	"strings"
 
 	"caorushizi.cn/mediago/internal/db"
 	"gorm.io/gorm"
@@ -64,8 +65,12 @@ func (r *FavoriteRepository) FindByID(id int64) (*db.Favorite, error) {
 
 // FindAll retrieves all favorites.
 func (r *FavoriteRepository) FindAll(order string) ([]*db.Favorite, error) {
+	dir := "DESC"
+	if strings.EqualFold(strings.TrimSpace(order), "ASC") {
+		dir = "ASC"
+	}
 	var favs []*db.Favorite
-	err := r.db.Order("createdDate " + order).Find(&favs).Error
+	err := r.db.Order("createdDate " + dir).Find(&favs).Error
 	return favs, err
 }
 

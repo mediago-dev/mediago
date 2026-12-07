@@ -4,17 +4,14 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { provide } from "@inversifyjs/binding-decorators";
 import type { CLIInstallOptions, CLIInstallStatus } from "@mediago/common";
-import { injectable } from "inversify";
 import { resolveCLIBinary } from "../utils/binaryResolver";
 
 const execFileAsync = promisify(execFile);
 const MANAGED_BLOCK_START = "# >>> MediaGo CLI >>>";
 const MANAGED_BLOCK_END = "# <<< MediaGo CLI <<<";
+const POWERSHELL_TIMEOUT_MS = 5_000;
 
-@injectable()
-@provide()
 export class CLIInstaller {
   private readonly installDir = path.join(
     os.homedir(),
@@ -110,7 +107,7 @@ export class CLIInstaller {
         "-Command",
         "[Environment]::GetEnvironmentVariable('Path', 'User')",
       ],
-      { encoding: "utf8", windowsHide: true },
+      { encoding: "utf8", windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS },
     );
     return stdout.trim();
   }
@@ -133,6 +130,7 @@ export class CLIInstaller {
       {
         encoding: "utf8",
         windowsHide: true,
+        timeout: POWERSHELL_TIMEOUT_MS,
         env: { ...process.env, MEDIAGO_CLI_DIR: this.installDir },
       },
     );

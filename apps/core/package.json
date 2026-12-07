@@ -6,9 +6,7 @@
   "scripts": {
     "dev": "tsx ../../packages/tooling/src/core-build/cli.ts dev",
     "build": "tsx ../../packages/tooling/src/core-build/cli.ts build",
-    "build:production": "tsx ../../packages/tooling/src/core-build/cli.ts build:production",
-    "release:build": "tsx ../../packages/tooling/src/core-build/cli.ts release:build",
-    "release": "tsx ../../packages/tooling/src/core-build/cli.ts release"
+    "build:production": "tsx ../../packages/tooling/src/core-build/cli.ts build:production"
   },
   "keywords": [
     "video",

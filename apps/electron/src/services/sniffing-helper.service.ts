@@ -1,10 +1,7 @@
 import EventEmitter from "node:events";
-import { provide } from "@inversifyjs/binding-decorators";
-import type {
-  BridgeDiscoveryCompleteParams,
-  BridgeDiscoverySource,
-} from "@mediago/core-sdk";
 import {
+  type BridgeDiscoveryCompleteParams,
+  type BridgeDiscoverySource,
   DownloadType,
   type HLSMediaInfo,
   isHLSContentType,
@@ -18,15 +15,14 @@ import {
   session,
   type Session,
 } from "electron";
-import { inject, injectable } from "inversify";
 import { formatHeaders } from "../utils";
-import ElectronLogger from "../vendor/ElectronLogger";
+import type ElectronLogger from "../vendor/ElectronLogger";
 import {
   formattedHeadersToArray,
   inspectionToMediaInfo,
   splitDiscoveryHeaders,
 } from "../utils/source-inspection";
-import { DownloaderServer } from "./downloader.server";
+import type { DownloaderServer } from "./downloader.server";
 
 export interface SourceParams {
   url: string;
@@ -124,8 +120,6 @@ const NETWORK_QUIET_MS = 1_500;
 const MAX_AGENT_SOURCES = 200;
 const MAX_PENDING_REQUESTS = 500;
 
-@injectable()
-@provide()
 export class SniffingHelper extends EventEmitter {
   private readonly contexts = new Map<string, SniffingContext>();
   private readonly contextsByWebContents = new Map<number, SniffingContext>();
@@ -133,9 +127,7 @@ export class SniffingHelper extends EventEmitter {
   private readonly listenedSessions = new Map<string, Session>();
 
   constructor(
-    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
-    @inject(DownloaderServer)
     private readonly downloaderServer: DownloaderServer,
   ) {
     super();
@@ -190,6 +182,26 @@ export class SniffingHelper extends EventEmitter {
     if (this.contextsByWebContents.get(context.webContentsId) === context) {
       this.contextsByWebContents.delete(context.webContentsId);
     }
+  }
+
+  releasePartition(partition: string): void {
+    for (const context of this.contexts.values()) {
+      if (context.partition === partition) return;
+    }
+    const viewSession = this.listenedSessions.get(partition);
+    if (viewSession) {
+      viewSession.webRequest.onSendHeaders(null);
+      viewSession.webRequest.onHeadersReceived(null);
+    }
+    this.listenedSessions.delete(partition);
+    this.listenedPartitions.delete(partition);
+  }
+
+  rebindSessionListeners(partition: string): void {
+    const viewSession = this.listenedSessions.get(partition);
+    if (!viewSession) return;
+    viewSession.webRequest.onSendHeaders(this.onSendHeaders);
+    viewSession.webRequest.onHeadersReceived(this.onHeadersReceived);
   }
 
   close(): void {

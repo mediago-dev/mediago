@@ -312,8 +312,6 @@ func writeDiscoveryDomainError(c *gin.Context, err error) {
 		message = i18n.T(c, i18n.MsgDiscoveryInvalidURL)
 	case errors.Is(err, discovery.ErrInvalidMode):
 		message = i18n.T(c, i18n.MsgDiscoveryInvalidMode)
-	case errors.Is(err, discovery.ErrInvalidInspectURL):
-		message = i18n.T(c, i18n.MsgDiscoveryInvalidInspectURL)
 	}
 	writeErrorResponse(c, status, discovery.ErrorCode(err), message)
 }

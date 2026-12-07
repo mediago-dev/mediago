@@ -125,6 +125,7 @@ func DefaultSchemas() SchemaList {
 				Args: map[string]ArgSpec{
 					"localDir": {ArgsName: []string{"-d"}},                      // download directory
 					"name":     {ArgsName: []string{"-o"}, Postfix: "@@AUTO@@"}, // output filename
+					"headers":  {ArgsName: []string{"--header"}},
 					"url":      {ArgsName: []string{}},
 					"__common__": {ArgsName: []string{
 						"-x", "16", // max-connection-per-server

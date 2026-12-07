@@ -1,4 +1,3 @@
-import { provide } from "@inversifyjs/binding-decorators";
 import {
   IpcEvent,
   type OpenUpdateLogsResult,
@@ -13,11 +12,10 @@ import {
   type ProgressInfo,
   type UpdateInfo,
 } from "electron-updater";
-import { inject, injectable } from "inversify";
 import { i18n } from "../core/i18n";
 import { logDir } from "../constants";
-import MainWindow from "../windows/main.window";
-import ElectronLogger from "./ElectronLogger";
+import type MainWindow from "../windows/main.window";
+import type ElectronLogger from "./ElectronLogger";
 
 const GITHUB_RELEASES_URL = "https://github.com/mediago-dev/mediago/releases";
 
@@ -48,14 +46,13 @@ function errorDetails(error: unknown): { code: string; message: string } {
   return { code: "UPDATE_FAILED", message: String(error) };
 }
 
-@injectable()
-@provide()
 export default class UpdateService {
   private readonly testBuild = /-test\.\d+$/.test(app.getVersion());
   private initialized = false;
   private allowBeta = false;
   private channel: RuntimeUpdateChannel = "latest";
   private phase: UpdateErrorPhase = "unknown";
+  private initialCheckTimer: ReturnType<typeof setTimeout> | null = null;
   private state: UpdateState = {
     status: "idle",
     currentVersion: app.getVersion(),
@@ -65,9 +62,7 @@ export default class UpdateService {
   };
 
   constructor(
-    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
-    @inject(MainWindow)
     private readonly mainWindow: MainWindow,
   ) {}
 
@@ -98,6 +93,7 @@ export default class UpdateService {
   }
 
   async manualUpdate(): Promise<UpdateCheckResult> {
+    this.clearInitialCheckTimer();
     if (this.state.portable || this.testBuild) {
       try {
         await shell.openExternal(GITHUB_RELEASES_URL);
@@ -177,6 +173,7 @@ export default class UpdateService {
   changeAllowBeta(allowBeta: boolean): void {
     if (this.allowBeta === allowBeta) return;
 
+    this.clearInitialCheckTimer();
     this.configureChannel(allowBeta);
     if (
       !this.initialized ||
@@ -191,6 +188,7 @@ export default class UpdateService {
 
   changeAutoUpgrade(autoUpgrade: boolean): void {
     if (this.testBuild) return;
+    this.clearInitialCheckTimer();
     autoUpdater.autoDownload = autoUpgrade;
     this.patchState({ autoDownload: autoUpgrade });
     if (autoUpgrade && this.state.status === "available") {
@@ -294,8 +292,22 @@ export default class UpdateService {
     this.channel = channel;
   }
 
+  destroy(): void {
+    this.clearInitialCheckTimer();
+    autoUpdater.removeAllListeners();
+  }
+
+  private clearInitialCheckTimer(): void {
+    if (this.initialCheckTimer) {
+      clearTimeout(this.initialCheckTimer);
+      this.initialCheckTimer = null;
+    }
+  }
+
   private scheduleInitialCheck(): void {
-    setTimeout(() => {
+    this.clearInitialCheckTimer();
+    this.initialCheckTimer = setTimeout(() => {
+      this.initialCheckTimer = null;
       void this.backgroundCheck();
     }, 60_000);
   }

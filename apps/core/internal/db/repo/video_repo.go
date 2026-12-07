@@ -93,8 +93,12 @@ func (r *VideoRepository) FindByURL(url string) (*db.Video, error) {
 
 // FindAll retrieves all tasks.
 func (r *VideoRepository) FindAll(order string) ([]*db.Video, error) {
+	dir := "DESC"
+	if strings.EqualFold(strings.TrimSpace(order), "ASC") {
+		dir = "ASC"
+	}
 	var videos []*db.Video
-	err := r.db.Order("createdDate " + order).Find(&videos).Error
+	err := r.db.Order("createdDate " + dir).Find(&videos).Error
 	return videos, err
 }
 
@@ -119,6 +123,8 @@ func (r *VideoRepository) FindWithPagination(current, pageSize int, filter strin
 	}
 	if pageSize <= 0 {
 		pageSize = 50
+	} else if pageSize > 200 {
+		pageSize = 200
 	}
 
 	query := r.db.Model(&db.Video{})
@@ -244,15 +250,14 @@ func (r *VideoRepository) FindArtifactPaths(videoIDs []int64) (map[int64][]strin
 
 // UpdateIsLive updates the live-stream flag.
 func (r *VideoRepository) UpdateIsLive(id int64, isLive bool) (*db.Video, error) {
-	video, err := r.FindByIDOrFail(id)
-	if err != nil {
-		return nil, err
+	res := r.db.Model(&db.Video{}).Where("id = ?", id).Update("isLive", isLive)
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	video.IsLive = isLive
-	if err := r.db.Save(video).Error; err != nil {
-		return nil, err
+	if res.RowsAffected == 0 {
+		return nil, ErrVideoNotFound
 	}
-	return video, nil
+	return r.FindByIDOrFail(id)
 }
 
 // Delete removes a download task.

@@ -1,52 +1,75 @@
 import {
+  DOWNLOAD_EVENT_NAME,
   IPC,
-  type PlatformApi,
-  type EnvPath,
-  type DownloadTask,
+  IpcEvent,
   type BrowserStore,
   type BrowserTabSnapshot,
   type BrowserTabsSnapshot,
+  type CLIInstallOptions,
+  type ContextMenuItem,
   type CreateBrowserTabInput,
   type DialogOpenOptions,
   type DialogSaveOptions,
-  type ContextMenuItem,
-  type CLIInstallOptions,
+  type DownloadTask,
+  type EnvPath,
+  type PlatformApi,
 } from "@mediago/common";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 const apiKey = "electron";
 
-/**
- * Only platform-specific methods are exposed via IPC.
- * Data/CRUD operations (GoApi) go directly to Go Core HTTP from the renderer.
- *
- * getEnvPath is a special case: it's in GoApi but also needed before Go adapter
- * is initialized (to discover coreUrl), so we keep it in the preload as well.
- */
+const ALLOWED_IPC_EVENTS = new Set<string>([
+  DOWNLOAD_EVENT_NAME,
+  ...Object.values(IpcEvent.app),
+  ...Object.values(IpcEvent.browser),
+  ...Object.values(IpcEvent.update),
+  ...Object.values(IpcEvent.config),
+]);
+
+interface IpcEnvelope<T> {
+  code: number;
+  data: T;
+  message?: string;
+}
+
+async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const result = (await ipcRenderer.invoke(channel, ...args)) as
+    | IpcEnvelope<T>
+    | T;
+  if (result && typeof result === "object" && "code" in result) {
+    const envelope = result as IpcEnvelope<T>;
+    if (envelope.code !== 0) {
+      throw new Error(envelope.message || `IPC call failed: ${channel}`);
+    }
+    return envelope.data;
+  }
+  return result as T;
+}
+
 const electronApi: PlatformApi = {
   analytics: {
     getConsent() {
-      return ipcRenderer.invoke(IPC.analytics.getConsent);
+      return invoke(IPC.analytics.getConsent);
     },
     setConsent(enabled: boolean) {
-      return ipcRenderer.invoke(IPC.analytics.setConsent, enabled);
+      return invoke(IPC.analytics.setConsent, enabled);
     },
   },
   browser: {
     createTab(options?: CreateBrowserTabInput): Promise<BrowserTabSnapshot> {
-      return ipcRenderer.invoke(IPC.browser.createTab, options);
+      return invoke(IPC.browser.createTab, options);
     },
     activateTab(tabId: string): Promise<BrowserTabsSnapshot> {
-      return ipcRenderer.invoke(IPC.browser.activateTab, tabId);
+      return invoke(IPC.browser.activateTab, tabId);
     },
     closeTab(tabId: string): Promise<BrowserTabsSnapshot> {
-      return ipcRenderer.invoke(IPC.browser.closeTab, tabId);
+      return invoke(IPC.browser.closeTab, tabId);
     },
     getTabs(): Promise<BrowserTabsSnapshot> {
-      return ipcRenderer.invoke(IPC.browser.getTabs);
+      return invoke(IPC.browser.getTabs);
     },
     loadURL(tabIdOrUrl: string, url?: string): Promise<void> {
-      return ipcRenderer.invoke(
+      return invoke(
         IPC.browser.loadURL,
         url === undefined
           ? { tabId: "", url: tabIdOrUrl }
@@ -54,25 +77,25 @@ const electronApi: PlatformApi = {
       );
     },
     back(tabId?: string): Promise<boolean> {
-      return ipcRenderer.invoke(IPC.browser.back, tabId);
+      return invoke(IPC.browser.back, tabId);
     },
     reload(tabId?: string): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.reload, tabId);
+      return invoke(IPC.browser.reload, tabId);
     },
     show(tabId?: string): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.show, tabId);
+      return invoke(IPC.browser.show, tabId);
     },
     hide(tabId?: string): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.hide, tabId);
+      return invoke(IPC.browser.hide, tabId);
     },
     home(tabId?: string): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.home, tabId);
+      return invoke(IPC.browser.home, tabId);
     },
     setBounds(
       tabIdOrRect: string | Electron.Rectangle,
       rect?: Electron.Rectangle,
     ): Promise<void> {
-      return ipcRenderer.invoke(
+      return invoke(
         IPC.browser.setBounds,
         typeof tabIdOrRect === "string"
           ? { tabId: tabIdOrRect, bounds: rect }
@@ -83,7 +106,7 @@ const electronApi: PlatformApi = {
       tabIdOrIsMobile: string | boolean,
       isMobile?: boolean,
     ): Promise<void> {
-      return ipcRenderer.invoke(
+      return invoke(
         IPC.browser.setUserAgent,
         typeof tabIdOrIsMobile === "string"
           ? { tabId: tabIdOrIsMobile, isMobile: isMobile === true }
@@ -91,16 +114,16 @@ const electronApi: PlatformApi = {
       );
     },
     clearCache(): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.clearCache);
+      return invoke(IPC.browser.clearCache);
     },
     pluginReady(tabId?: string): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.pluginReady, tabId);
+      return invoke(IPC.browser.pluginReady, tabId);
     },
     showDownloadDialog(
       tabIdOrData: string | Omit<DownloadTask, "id">[],
       data?: Omit<DownloadTask, "id">[],
     ): Promise<void> {
-      return ipcRenderer.invoke(
+      return invoke(
         IPC.browser.showDownloadDialog,
         typeof tabIdOrData === "string"
           ? { tabId: tabIdOrData, data: data ?? [] }
@@ -108,101 +131,102 @@ const electronApi: PlatformApi = {
       );
     },
     dismissOverlayDialog(): Promise<void> {
-      return ipcRenderer.invoke(IPC.browser.dismissOverlayDialog);
+      return invoke(IPC.browser.dismissOverlayDialog);
     },
   },
   app: {
     getEnvPath(): Promise<EnvPath> {
-      return ipcRenderer.invoke(IPC.app.getEnvPath);
+      return invoke(IPC.app.getEnvPath);
     },
     async getPathForFile(file: File): Promise<string> {
       return webUtils.getPathForFile(file);
     },
     getExtensionDir(): Promise<string> {
-      return ipcRenderer.invoke(IPC.app.getExtensionDir);
+      return invoke(IPC.app.getExtensionDir);
     },
     getPreferredSystemLanguage(): Promise<string> {
-      return ipcRenderer.invoke(IPC.app.getPreferredSystemLanguage);
+      return invoke(IPC.app.getPreferredSystemLanguage);
     },
     getSharedState(): Promise<BrowserTabsSnapshot> {
-      return ipcRenderer.invoke(IPC.app.getSharedState);
+      return invoke(IPC.app.getSharedState);
     },
     setSharedState(state: unknown): Promise<void> {
-      return ipcRenderer.invoke(IPC.app.setSharedState, state);
+      return invoke(IPC.app.setSharedState, state);
     },
     showBrowserWindow(): Promise<void> {
-      return ipcRenderer.invoke(IPC.app.showBrowserWindow);
+      return invoke(IPC.app.showBrowserWindow);
     },
     combineToHomePage(
       store?: BrowserTabsSnapshot | BrowserStore,
     ): Promise<void> {
-      return ipcRenderer.invoke(IPC.app.combineToHomePage, store);
+      return invoke(IPC.app.combineToHomePage, store);
     },
     drainShareIntents() {
-      return ipcRenderer.invoke(IPC.app.drainShareIntents);
+      return invoke(IPC.app.drainShareIntents);
     },
   },
   dialog: {
     open(options: DialogOpenOptions): Promise<string[]> {
-      return ipcRenderer.invoke(IPC.dialog.open, options);
+      return invoke(IPC.dialog.open, options);
     },
     save(options: DialogSaveOptions): Promise<string> {
-      return ipcRenderer.invoke(IPC.dialog.save, options);
+      return invoke(IPC.dialog.save, options);
     },
   },
   shell: {
     open(target: string): Promise<void> {
-      return ipcRenderer.invoke(IPC.shell.open, target);
+      return invoke(IPC.shell.open, target);
     },
   },
   contextMenu: {
     show(items: ContextMenuItem[]): Promise<string | null> {
-      return ipcRenderer.invoke(IPC.contextMenu.show, items);
+      return invoke(IPC.contextMenu.show, items);
     },
   },
   cli: {
     getStatus() {
-      return ipcRenderer.invoke(IPC.cli.getStatus);
+      return invoke(IPC.cli.getStatus);
     },
     install(options: CLIInstallOptions) {
-      return ipcRenderer.invoke(IPC.cli.install, options);
+      return invoke(IPC.cli.install, options);
     },
   },
   downloadModules: {
-    async request(request) {
-      const result = await ipcRenderer.invoke(
-        IPC.downloadModules.request,
-        request,
-      );
-      if (result.code !== 0) throw new Error(result.message);
-      return result.data;
+    request(request) {
+      return invoke(IPC.downloadModules.request, request);
     },
   },
   update: {
     getState() {
-      return ipcRenderer.invoke(IPC.update.getState);
+      return invoke(IPC.update.getState);
     },
     check() {
-      return ipcRenderer.invoke(IPC.update.check);
+      return invoke(IPC.update.check);
     },
     startDownload() {
-      return ipcRenderer.invoke(IPC.update.startDownload);
+      return invoke(IPC.update.startDownload);
     },
     install() {
-      return ipcRenderer.invoke(IPC.update.install);
+      return invoke(IPC.update.install);
     },
     openLogDirectory() {
-      return ipcRenderer.invoke(IPC.update.openLogDirectory);
+      return invoke(IPC.update.openLogDirectory);
     },
     getDiagnosticInfo() {
-      return ipcRenderer.invoke(IPC.update.getDiagnosticInfo);
+      return invoke(IPC.update.getDiagnosticInfo);
     },
   },
-  on(channel: string, listener: (...args: unknown[]) => void): void {
-    ipcRenderer.on(channel, listener);
-  },
-  off(channel: string, listener: (...args: unknown[]) => void): void {
-    ipcRenderer.removeListener(channel, listener);
+  on(channel: string, listener: (...args: unknown[]) => void): () => void {
+    if (!ALLOWED_IPC_EVENTS.has(channel)) {
+      throw new Error(`Disallowed IPC event channel: ${channel}`);
+    }
+    const wrapped = (_event: Electron.IpcRendererEvent, ...args: unknown[]) => {
+      listener(...args);
+    };
+    ipcRenderer.on(channel, wrapped);
+    return () => {
+      ipcRenderer.removeListener(channel, wrapped);
+    };
   },
 };
 

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -55,6 +56,12 @@ func (h *ConversionHandler) Create(c *gin.Context) {
 		Quality:      req.Quality,
 	})
 	if err != nil {
+		if errors.Is(err, service.ErrInvalidConversionFormat) ||
+			errors.Is(err, service.ErrInvalidConversionQuality) ||
+			errors.Is(err, service.ErrInvalidConversionInput) {
+			writeInvalidRequest(c)
+			return
+		}
 		logger.Error("Failed to add conversion", zap.Error(err))
 		writeInternalError(c)
 		return

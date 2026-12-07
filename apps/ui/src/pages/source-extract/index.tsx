@@ -36,7 +36,7 @@ interface SourceExtractProps {
 }
 
 const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
-  const { app, on, off } = usePlatform();
+  const { app, on } = usePlatform();
   const { activateTab, closeTab, createTab } = useBrowserActions();
   const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const mode = useBrowserStore((state) => activeTabSelector(state).mode);
@@ -57,13 +57,12 @@ const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
     if (pendingURL) await createTab(pendingURL);
   }, []);
 
-  const onTabsChanged = useMemoizedFn((...args: unknown[]) => {
-    const snapshot = args[1] as BrowserTabsSnapshot | undefined;
-    if (snapshot) hydrateSnapshot(snapshot);
+  const onTabsChanged = useMemoizedFn((snapshot: unknown) => {
+    if (snapshot) hydrateSnapshot(snapshot as BrowserTabsSnapshot);
   });
 
-  const onPageInfo = useMemoizedFn((...args: unknown[]) => {
-    const payload = args[1] as BrowserNavigationPayload | undefined;
+  const onPageInfo = useMemoizedFn((raw: unknown) => {
+    const payload = raw as BrowserNavigationPayload | undefined;
     if (!payload) return;
     updateTab(payload.tabId, {
       url: payload.url,
@@ -71,8 +70,8 @@ const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
     });
   });
 
-  const onDidNavigate = useMemoizedFn((...args: unknown[]) => {
-    const payload = args[1] as BrowserNavigationPayload | undefined;
+  const onDidNavigate = useMemoizedFn((raw: unknown) => {
+    const payload = raw as BrowserNavigationPayload | undefined;
     if (!payload) return;
     updateTab(payload.tabId, {
       url: payload.url,
@@ -82,8 +81,8 @@ const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
     });
   });
 
-  const onFailLoad = useMemoizedFn((...args: unknown[]) => {
-    const payload = args[1] as BrowserNavigationFailurePayload | undefined;
+  const onFailLoad = useMemoizedFn((raw: unknown) => {
+    const payload = raw as BrowserNavigationFailurePayload | undefined;
     if (!payload) return;
     updateTab(payload.tabId, {
       url: payload.url,
@@ -94,30 +93,26 @@ const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
     });
   });
 
-  const onSourceDetected = useMemoizedFn((...args: unknown[]) => {
-    const payload = args[1] as BrowserSourceDetectedPayload | undefined;
+  const onSourceDetected = useMemoizedFn((raw: unknown) => {
+    const payload = raw as BrowserSourceDetectedPayload | undefined;
     if (!payload) return;
     addSource(payload.tabId, payload.source as SourceData);
   });
 
   useEffect(() => {
-    on(IpcEvent.browser.tabsChanged, onTabsChanged);
-    on(IpcEvent.browser.domReady, onPageInfo);
-    on(IpcEvent.browser.didFailLoad, onFailLoad);
-    on(IpcEvent.browser.didNavigate, onDidNavigate);
-    on(IpcEvent.browser.didNavigateInPage, onPageInfo);
-    on(IpcEvent.browser.sourceDetected, onSourceDetected);
+    const unsubs = [
+      on(IpcEvent.browser.tabsChanged, onTabsChanged),
+      on(IpcEvent.browser.domReady, onPageInfo),
+      on(IpcEvent.browser.didFailLoad, onFailLoad),
+      on(IpcEvent.browser.didNavigate, onDidNavigate),
+      on(IpcEvent.browser.didNavigateInPage, onPageInfo),
+      on(IpcEvent.browser.sourceDetected, onSourceDetected),
+    ];
 
     return () => {
-      off(IpcEvent.browser.tabsChanged, onTabsChanged);
-      off(IpcEvent.browser.domReady, onPageInfo);
-      off(IpcEvent.browser.didFailLoad, onFailLoad);
-      off(IpcEvent.browser.didNavigate, onDidNavigate);
-      off(IpcEvent.browser.didNavigateInPage, onPageInfo);
-      off(IpcEvent.browser.sourceDetected, onSourceDetected);
+      for (const unsubscribe of unsubs) unsubscribe();
     };
   }, [
-    off,
     on,
     onDidNavigate,
     onFailLoad,

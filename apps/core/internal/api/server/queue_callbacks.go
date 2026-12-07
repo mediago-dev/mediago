@@ -68,7 +68,7 @@ func (s *Server) setupQueueCallbacks() {
 		}
 		dbID, err := strconv.ParseInt(string(id), 10, 64)
 		if err != nil {
-			return err
+			return nil
 		}
 		return s.downloadService.CompleteDownload(dbID, result)
 	})
@@ -120,7 +120,7 @@ func (s *Server) setupQueueCallbacks() {
 	})
 
 	s.queue.OnMessage(func(m core.MessageEvent) {
-		logger.Infof("[task %s] %s", m.ID, m.Message)
+		logger.Debugf("[task %s] %s", m.ID, m.Message)
 		if s.logs != nil {
 			if err := s.logs.Append(string(m.ID), m.Message); err != nil {
 				logger.Warn("Failed to append task log message",

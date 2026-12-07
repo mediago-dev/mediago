@@ -20,7 +20,7 @@ import {
   probePnpmPath,
   resolvePnpmEntrypoint,
   type PnpmProbeResult,
-} from "../process/bundle-env-runtime.ts";
+} from "../process/pnpm-launcher.ts";
 import { evaluateTaskVersion } from "./task-version-gate.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "../../../..");

@@ -5,9 +5,16 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import {
+  assertDependencyFileIntegrity,
+  dependencyFileMatchesIntegrity,
+  inspectDependencyFileIntegrity,
+  resolveDependencySha256,
+} from "./integrity.ts";
 import {
   isWindowsPlatformKey,
   manifestDependencyExecutableName,
@@ -17,12 +24,8 @@ import {
   type DependencyManifestEntry,
   type RuntimePlatform,
 } from "./layout.ts";
-import {
-  assertDependencyFileIntegrity,
-  dependencyFileMatchesIntegrity,
-  inspectDependencyFileIntegrity,
-  resolveDependencySha256,
-} from "./integrity.ts";
+
+const DOWNLOAD_CONCURRENCY = 4;
 
 export interface DependencyProvisionTarget {
   toolName: string;
@@ -41,6 +44,8 @@ interface ToolVersionRecord {
   asset: string;
   binaryName: string;
   sha256?: string;
+  size?: number;
+  mtimeMs?: number;
 }
 
 interface VersionManifest {
@@ -54,6 +59,7 @@ export interface ProvisionDependenciesOptions {
   selectedToolNames: readonly string[];
   platformKeys: readonly RuntimePlatform[];
   hostPlatform?: NodeJS.Platform;
+  verify?: boolean;
   prepareCandidate: (
     target: DependencyProvisionTarget,
     workDir: string,
@@ -81,6 +87,58 @@ export interface InspectDependencyReadinessOptions {
   manifest: DependencyManifest;
   selectedToolNames: readonly string[];
   platformKey: RuntimePlatform;
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  const queue = [...items];
+  const workers = Array.from(
+    { length: Math.min(concurrency, queue.length) },
+    async () => {
+      while (queue.length > 0) {
+        const next = queue.shift();
+        if (next === undefined) return;
+        // oxlint-disable-next-line no-await-in-loop -- Bounded worker pool processes items sequentially per slot.
+        await worker(next);
+      }
+    },
+  );
+  await Promise.all(workers);
+}
+
+async function fileMatchesFastStat(
+  filePath: string,
+  recorded: ToolVersionRecord | undefined,
+  requireExecutable: boolean,
+): Promise<boolean> {
+  if (recorded?.size === undefined || recorded.mtimeMs === undefined) {
+    return false;
+  }
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) return false;
+    if (info.size !== recorded.size) return false;
+    if (Math.trunc(info.mtimeMs) !== Math.trunc(recorded.mtimeMs)) return false;
+    if (requireExecutable && (info.mode & 0o111) === 0) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readFileStatMetadata(
+  filePath: string,
+): Promise<{ size: number; mtimeMs: number } | undefined> {
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) return undefined;
+    return { size: info.size, mtimeMs: Math.trunc(info.mtimeMs) };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function inspectDependencyReadiness({
@@ -143,6 +201,7 @@ export async function inspectDependencyReadiness({
 
     let fileStatus: Awaited<ReturnType<typeof inspectDependencyFileIntegrity>>;
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Doctor inspects tools deterministically.
       fileStatus = await inspectDependencyFileIntegrity(
         executablePath,
         expectedSha256,
@@ -185,6 +244,7 @@ export async function provisionDependencies({
   selectedToolNames: requestedToolNames,
   platformKeys,
   hostPlatform = process.platform,
+  verify = false,
   prepareCandidate,
 }: ProvisionDependenciesOptions): Promise<void> {
   const unsupportedUnixTarget = platformKeys.find(
@@ -199,88 +259,114 @@ export async function provisionDependencies({
   const toolNames = selectedToolNames(manifest, requestedToolNames);
 
   for (const platformKey of platformKeys) {
+    // oxlint-disable-next-line no-await-in-loop -- Platforms share one state manifest per platformKey.
     const versionManifest = await loadVersionManifest(depsRoot, platformKey);
+    const destinationDirectory = platformDepsDir(depsRoot, platformKey);
+    // oxlint-disable-next-line no-await-in-loop
+    await mkdir(destinationDirectory, { recursive: true });
+    const requireExecutable = !isWindowsPlatformKey(platformKey);
 
-    for (const toolName of toolNames) {
-      const tool = manifest[toolName];
-      const assetName = tool.assets[platformKey];
-      if (assetName === undefined) {
-        throw new Error(
-          `${toolName} ${tool.version} has no preflighted asset for ${platformKey}`,
-        );
-      }
+    let persistQueue = Promise.resolve();
+    const persistToolRecord = (toolName: string, record: ToolVersionRecord) => {
+      const nextWrite = persistQueue.then(async () => {
+        versionManifest.tools = {
+          ...versionManifest.tools,
+          [toolName]: record,
+        };
+        await saveVersionManifest(depsRoot, platformKey, versionManifest);
+      });
+      persistQueue = nextWrite.catch(() => undefined);
+      return nextWrite;
+    };
 
-      const destinationDirectory = platformDepsDir(depsRoot, platformKey);
-      await mkdir(destinationDirectory, { recursive: true });
-      const executableName = manifestDependencyExecutableName(
-        toolName,
-        tool,
-        platformKey,
-      );
-      const target: DependencyProvisionTarget = {
-        toolName,
-        tool,
-        platformKey,
-        assetName,
-        destinationDirectory,
-        executableName,
-        executablePath: path.join(destinationDirectory, executableName),
-        expectedSha256: resolveDependencySha256(
+    // oxlint-disable-next-line no-await-in-loop
+    await runWithConcurrency(
+      toolNames,
+      DOWNLOAD_CONCURRENCY,
+      async (toolName) => {
+        const tool = manifest[toolName];
+        const assetName = tool.assets[platformKey];
+        if (assetName === undefined) {
+          throw new Error(
+            `${toolName} ${tool.version} has no preflighted asset for ${platformKey}`,
+          );
+        }
+
+        const executableName = manifestDependencyExecutableName(
           toolName,
+          tool,
           platformKey,
-          tool.sha256,
-        ),
-      };
-      const requireExecutable = !isWindowsPlatformKey(platformKey);
-      const expectedVersion = versionRecordFor(target);
-      const binaryIsUsable = await dependencyFileMatchesIntegrity(
-        target.executablePath,
-        target.expectedSha256,
-        { requireExecutable },
-      );
+        );
+        const target: DependencyProvisionTarget = {
+          toolName,
+          tool,
+          platformKey,
+          assetName,
+          destinationDirectory,
+          executableName,
+          executablePath: path.join(destinationDirectory, executableName),
+          expectedSha256: resolveDependencySha256(
+            toolName,
+            platformKey,
+            tool.sha256,
+          ),
+        };
+        const expectedVersion = versionRecordFor(target);
+        const recorded = versionManifest.tools[toolName];
 
-      if (
-        binaryIsUsable &&
-        matchesVersionRecord(versionManifest.tools[toolName], expectedVersion)
-      ) {
-        continue;
-      }
+        if (
+          !verify &&
+          matchesVersionRecord(recorded, expectedVersion) &&
+          (await fileMatchesFastStat(
+            target.executablePath,
+            recorded,
+            requireExecutable,
+          ))
+        ) {
+          return;
+        }
 
-      const workDir = await mkdtemp(
-        path.join(destinationDirectory, ".download-"),
-      );
-      try {
-        const candidateFile = await prepareCandidate(target, workDir);
-        if (requireExecutable) await chmod(candidateFile, 0o755);
-        await assertDependencyFileIntegrity(
-          candidateFile,
+        const binaryIsUsable = await dependencyFileMatchesIntegrity(
+          target.executablePath,
           target.expectedSha256,
-          [
-            `${toolName} ${tool.version} downloaded candidate for ${platformKey}`,
-            `expected executable: ${target.executablePath}`,
-            `retry: pnpm deps:download:raw --tools ${toolName} --platform ${platformKey}`,
-          ].join("; "),
           { requireExecutable },
         );
-        await rename(candidateFile, target.executablePath);
 
-        const updatedVersionManifest: VersionManifest = {
-          schemaVersion: 1,
-          tools: {
-            ...versionManifest.tools,
-            [toolName]: expectedVersion,
-          },
-        };
-        await saveVersionManifest(
-          depsRoot,
-          platformKey,
-          updatedVersionManifest,
+        if (binaryIsUsable && matchesVersionRecord(recorded, expectedVersion)) {
+          const meta = await readFileStatMetadata(target.executablePath);
+          if (meta) {
+            await persistToolRecord(toolName, { ...expectedVersion, ...meta });
+          }
+          return;
+        }
+
+        const workDir = await mkdtemp(
+          path.join(destinationDirectory, ".download-"),
         );
-        versionManifest.tools = updatedVersionManifest.tools;
-      } finally {
-        await rm(workDir, { recursive: true, force: true });
-      }
-    }
+        try {
+          const candidateFile = await prepareCandidate(target, workDir);
+          if (requireExecutable) await chmod(candidateFile, 0o755);
+          await assertDependencyFileIntegrity(
+            candidateFile,
+            target.expectedSha256,
+            [
+              `${toolName} ${tool.version} downloaded candidate for ${platformKey}`,
+              `expected executable: ${target.executablePath}`,
+              `retry: pnpm deps:download:raw --tools ${toolName} --platform ${platformKey}`,
+            ].join("; "),
+            { requireExecutable },
+          );
+          await rename(candidateFile, target.executablePath);
+          const meta = await readFileStatMetadata(target.executablePath);
+          await persistToolRecord(toolName, {
+            ...expectedVersion,
+            ...meta,
+          });
+        } finally {
+          await rm(workDir, { recursive: true, force: true });
+        }
+      },
+    );
   }
 }
 
@@ -349,7 +435,6 @@ async function loadVersionManifest(
   try {
     parsed = JSON.parse(contents);
   } catch {
-    // Malformed state is stale cache metadata and is safe to regenerate.
     return createVersionManifest();
   }
 
@@ -364,7 +449,6 @@ async function loadVersionManifest(
     };
   }
 
-  // Unknown schemas are stale cache metadata and are safe to regenerate.
   return createVersionManifest();
 }
 

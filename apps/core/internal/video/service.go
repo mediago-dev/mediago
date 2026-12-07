@@ -5,7 +5,9 @@ import (
 	"mime"
 	"path/filepath"
 	"strconv"
+	"strings"
 
+	"caorushizi.cn/mediago/internal/core"
 	"caorushizi.cn/mediago/internal/db"
 	"caorushizi.cn/mediago/internal/db/repo"
 	"caorushizi.cn/mediago/internal/service"
@@ -20,40 +22,96 @@ type Service interface {
 }
 
 type dbService struct {
-	repo      *repo.VideoRepository
-	localPath string
-	logs      *tasklog.Manager
+	repo        *repo.VideoRepository
+	getLocalDir func() string
+	isDesktop   bool
+	logs        *tasklog.Manager
 }
 
 // NewService creates a video service backed by the download database
-func NewService(repo *repo.VideoRepository, localPath string, logs *tasklog.Manager) Service {
+func NewService(repo *repo.VideoRepository, getLocalDir func() string, isDesktop bool, logs *tasklog.Manager) Service {
 	return &dbService{
-		repo:      repo,
-		localPath: localPath,
-		logs:      logs,
+		repo:        repo,
+		getLocalDir: getLocalDir,
+		isDesktop:   isDesktop,
+		logs:        logs,
 	}
 }
 
-// resolveFilePath finds the actual file path for a download record.
+func (s *dbService) baseDir(rec *db.Video) string {
+	dir := ""
+	if s.getLocalDir != nil {
+		dir = s.getLocalDir()
+	}
+	if s.isDesktop && rec.DownloadDir != "" {
+		dir = rec.DownloadDir
+	}
+	return dir
+}
+
+func isWithinRoot(rootDir, candidate string) bool {
+	if strings.TrimSpace(rootDir) == "" || strings.TrimSpace(candidate) == "" {
+		return false
+	}
+	absRoot, err := filepath.Abs(rootDir)
+	if err != nil {
+		return false
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		resolvedRoot = filepath.Clean(absRoot)
+	}
+	absCandidate, err := filepath.Abs(candidate)
+	if err != nil {
+		return false
+	}
+	resolvedCandidate, err := filepath.EvalSymlinks(absCandidate)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedCandidate)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// resolveFilePath finds the actual playable media file path for a download record,
+// strictly confining resolved paths to the task's download root.
 func (s *dbService) resolveFilePath(rec *db.Video) (string, error) {
-	if exists, filePath := service.ResolveOutputPath(rec.OutputPath); exists {
-		if filePath != rec.OutputPath {
-			_ = s.repo.UpdateOutputPath(rec.ID, filePath)
-			rec.OutputPath = filePath
+	rootDir := s.baseDir(rec)
+
+	if rec.OutputPath != "" {
+		if exists, filePath := service.ResolveOutputPath(rec.OutputPath); exists {
+			if !s.isDesktop && !isWithinRoot(rootDir, filePath) {
+				return "", fmt.Errorf("video file outside download directory")
+			}
+			if filePath != rec.OutputPath {
+				_ = s.repo.UpdateOutputPath(rec.ID, filePath)
+				rec.OutputPath = filePath
+			}
+			return filePath, nil
 		}
-		return filePath, nil
+		// Never fall back to unrelated files when a known output was deleted.
+		return "", fmt.Errorf("video file not found")
 	}
 
-	searchDir := s.localPath
-	if rec.DownloadDir != "" {
-		searchDir = rec.DownloadDir
+	if strings.TrimSpace(rootDir) == "" {
+		return "", fmt.Errorf("video file not found")
 	}
+
+	searchDir := rootDir
 	if rec.Folder != nil && *rec.Folder != "" {
-		searchDir = filepath.Join(searchDir, *rec.Folder)
+		safeFolder, err := core.ValidateDownloadFolder(*rec.Folder)
+		if err != nil {
+			return "", fmt.Errorf("video file not found")
+		}
+		if safeFolder != "" {
+			searchDir = filepath.Join(searchDir, safeFolder)
+		}
 	}
+
 	if s.logs != nil {
 		if content, readErr := s.logs.Read(strconv.FormatInt(rec.ID, 10)); readErr == nil {
-			if exists, filePath := service.ResolveOutputPathFromLog(content, rec.Name, searchDir); exists {
+			if exists, filePath := service.ResolveOutputPathFromLog(content, rec.Name, searchDir); exists &&
+				isWithinRoot(rootDir, filePath) && service.HasVideoExtension(filePath) {
 				_ = s.repo.UpdateOutputPath(rec.ID, filePath)
 				rec.OutputPath = filePath
 				return filePath, nil
@@ -62,7 +120,7 @@ func (s *dbService) resolveFilePath(rec *db.Video) (string, error) {
 	}
 
 	exists, filePath := service.CheckFileExists(rec.Name, searchDir)
-	if !exists {
+	if !exists || !isWithinRoot(rootDir, filePath) || !service.HasVideoExtension(filePath) {
 		return "", fmt.Errorf("video file not found")
 	}
 	_ = s.repo.UpdateOutputPath(rec.ID, filePath)

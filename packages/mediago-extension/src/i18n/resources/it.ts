@@ -161,6 +161,8 @@ const resource: ExtensionResources = {
   errors: {
     serverUrlRequired: "Prima inserisci l'URL del server",
     dockerServerRequired: "La modalità Docker richiede una URL del server",
+    dockerServerInvalidUrl:
+      "L'URL del server deve iniziare con http:// o https://",
     schemaBatchNotSupported:
       "La modalità schema può inviare solo un'attività alla volta. Per le importazioni batch passa alla modalità HTTP (pagina Opzioni).",
     schemaNoActiveTab:

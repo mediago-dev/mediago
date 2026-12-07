@@ -95,19 +95,6 @@ export const IpcEvent = {
 } as const;
 
 // ============================================================
-// Reflect metadata keys
-// ============================================================
-
-export const MEDIAGO_EVENT = "mediago:event";
-export const MEDIAGO_METHOD = "mediago:method";
-
-// ============================================================
-// SWR cache keys (not IPC channels)
-// ============================================================
-
-export const IS_SETUP = "is-setup";
-
-// ============================================================
 // Shared event names (used by both Go Core SSE and UI)
 // ============================================================
 

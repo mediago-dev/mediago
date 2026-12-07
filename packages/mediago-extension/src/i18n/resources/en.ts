@@ -160,6 +160,7 @@ const resource: ExtensionResources = {
   errors: {
     serverUrlRequired: "Please fill in the server URL first",
     dockerServerRequired: "Docker mode requires a server URL",
+    dockerServerInvalidUrl: "Server URL must start with http:// or https://",
     schemaBatchNotSupported:
       "Schema mode can only dispatch one task at a time; switch to HTTP mode (Options page) for batch imports.",
     schemaNoActiveTab:

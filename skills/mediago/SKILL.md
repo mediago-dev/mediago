@@ -42,7 +42,7 @@ If `~/.mediago-skill.json` does not exist, show the following message (respond i
 > **2. Initialize** — tell me your MediaGo address, for example:
 >
 > - Docker: `设置 mediago 地址为 http://localhost:8899`
-> - Desktop app: `设置 mediago 地址为 http://192.168.x.x:39719`"
+> - Desktop app: `设置 mediago 地址为 http://127.0.0.1:39719`"
 >
 > CN: "MediaGo 还没有配置。要使用此功能：
 >
@@ -54,7 +54,7 @@ If `~/.mediago-skill.json` does not exist, show the following message (respond i
 > **2. 初始化配置** — 告诉我你的 MediaGo 地址，例如：
 >
 > - Docker：`设置 mediago 地址为 http://localhost:8899`
-> - 桌面客户端：`设置 mediago 地址为 http://192.168.x.x:39719`"
+> - 桌面客户端：`设置 mediago 地址为 http://127.0.0.1:39719`"
 
 When the user provides the URL (and optionally an API key), write it to `~/.mediago-skill.json`.
 
@@ -89,7 +89,7 @@ curl -s -X POST BASE_URL/api/downloads \
   -d '{"tasks":[{"type":"TYPE","url":"VIDEO_URL","name":"NAME"}],"startDownload":true}'
 ```
 
-- `type` (required): `m3u8`, `bilibili`, or `direct`
+- `type` (required): `m3u8`, `bilibili`, `youtube`, `xiaohongshu`, or `direct`
 - `url` (required): video URL
 - `name` (optional): custom filename
 

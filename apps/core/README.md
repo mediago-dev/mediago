@@ -1,416 +1,61 @@
 # MediaGo Core
 
-> 多任务下载系统 - Go (Gin) 实现
+Go (Gin + SQLite/GORM) backend for MediaGo's download queue, media conversion, source discovery, SSE event streaming, built-in MCP endpoint, and `mediago` CLI.
 
-## 🚀 快速导航
+## Features
 
-### 📖 核心文档
+- **Download engines**: M3U8/HLS (`N_m3u8DL-RE`), Bilibili (`BBDown`), YouTube/social (`yt-dlp` + `deno`), direct files (`aria2c`), and `mediago` engine.
+- **Persistence**: SQLite (`WAL` mode + `busy_timeout`) via GORM, resetting interrupted tasks cleanly on startup.
+- **Real-time updates**: Server-Sent Events at `GET /api/events`.
+- **Embedded UIs**: Production builds embed both the Web UI (`assets/web`) and Player UI (`assets/player`) via `//go:embed`.
+- **Security**: Defaults to loopback `127.0.0.1`, supports `--enable-auth` API key protection, constant-time auth comparison, origin-restricted CORS, SSRF guards on media inspection, and strict path confinement for local video playback and conversion.
+- **Agent discovery & MCP**: HTTP/CLI/MCP endpoints for HLS inspection and desktop browser-backed media discovery.
 
-- **[快速开始（5 分钟）](QUICKSTART.md)** - 新手必读
-- **[完整使用文档](README_core.md)** - API 与配置详解
-- **[最终交付总结](FINAL_SUMMARY.md)** - 项目概览
+## Development
 
-### 🔧 技术文档
-
-- **[实现总结](IMPLEMENTATION_SUMMARY.md)** - 技术细节与核心特性
-- **[项目结构](PROJECT_STRUCTURE.md)** - 架构与模块关系
-- **[交付清单](DELIVERY_CHECKLIST.md)** - 验收标准
-
----
-
-## ⚡ 快速开始
-
-### 使用仓库 Task（推荐）
-
-请从仓库根目录执行以下命令。仓库支持 Task v3.51.1 及以上的 v3 版本；安装方法见
-[CONTRIBUTING.md](../../CONTRIBUTING.md)，开始前请先运行 `task --version` 验证版本。
+Run commands from the repository root with One CLI:
 
 ```bash
-# 安装 Node 与运行时依赖
-task setup
+# Prepare workspace and pinned runtime binaries
+one setup
 
-# 启动包含 Core 的 Web 开发环境
-task dev:web
+# Start Core Web (:9900) + Web UI (:8501)
+one dev:web
 
-# 提交前检查与测试
-task check
-task test
+# Compile development binary (fast, skips embedded UI build)
+one build -p core
+
+# Run Go vet
+one core:check
+
+# Build production Docker image (binds 0.0.0.0:8899 with --enable-auth)
+one build:docker
 ```
 
-### 传统方式
+## Runtime Flags & Environment
 
-```bash
-# 安装依赖
-go mod tidy
+- `--host` / `HOST`: Bind address (defaults to `127.0.0.1`; pass `--host=0.0.0.0` in containers)
+- `--port` / `PORT`: Listen port (defaults to `8899`; Desktop uses `39719`, Web dev uses `9900`)
+- `--enable-auth`: Require API key authentication on API, SSE, and video playback endpoints
+- `--db-path`, `--config-dir`, `--log-dir`, `--local-dir`, `--deps-dir`, `--log-level`
 
-# 运行服务
-go run ./cmd/server
-```
-
-### Docker 部署
-
-```bash
-# Docker Compose
-docker-compose up -d
-```
-
----
-
-## 🎯 核心特性
-
-- ✅ **JSON 配置**（从 YAML 迁移）
-- ✅ **进度节流**（200ms + 0.5%）
-- ✅ **并发控制**（动态调整）
-- ✅ **事件驱动**（SSE 实时推送）
-- ✅ **Swagger 文档**（完整的 API 文档）
-- ✅ **类型化构建流程**（Task + packages/tooling）
-- ✅ **Docker 支持**（一键部署）
-- ✅ **Agent 媒体发现**（HTTP、MCP、CLI；Electron 隐藏浏览器执行器）
-
----
-
-## 📖 API 文档
-
-项目集成了 **Swagger API 文档**，提供了完整的接口说明和在线测试功能。
-
-### 访问 Swagger UI
-
-```bash
-# 1. 从仓库根目录启动服务
-pnpm core:dev
-
-# 2. 访问 Swagger UI
-# http://localhost:8080/swagger/index.html
-```
-
-### 生成 Swagger 文档
-
-```bash
-# 安装 swag 工具后，在 apps/core 目录生成文档
-swag init -g cmd/server/main.go -o docs --parseDependency --parseInternal
-```
-
-### API 端点列表
-
-- `POST /api/tasks` - 创建下载任务
-- `POST /api/tasks/:id/stop` - 停止任务
-- `POST /api/config` - 更新配置
-- `GET /api/events` - SSE 事件流
-- `POST /api/discoveries` - 创建媒体发现任务
-- `GET /api/discoveries/:id` - 查询脱敏后的发现结果
-- `POST /api/discoveries/:id/cancel` - 取消发现任务
-- `POST /api/discoveries/:id/downloads` - 从 source ID 创建下载
-- `GET /api/discovery-executor/status` - 查询浏览器执行器状态
-- `GET /swagger/*any` - Swagger UI
-
-浏览器发现要求桌面端 Electron 与 Core 保持连接；独立 Docker/Core 目前仅支持直接 M3U8 的 `inspect` 模式。`useSessionCookies` 默认为关闭，公开 HTTP/MCP/CLI 结果永远不包含 Cookie 或 Authorization。内置 MCP 工具为 `discover_media`、`get_media_discovery`、`cancel_media_discovery`、`download_discovered_media`。
-
-```bash
-# CLI：等待并打印脱敏后的发现结果
-mediago discover "https://example.com/watch/1" --mode browser --json
-
-# 从结果中的 source ID 创建下载
-mediago discover download <discovery-id> --source source-1
-```
-
----
-
-## 📦 支持的下载类型
-
-1. **M3U8** - HLS 流媒体下载
-2. **Bilibili** - B站视频下载
-3. **Direct** - 直接文件下载（aria2c）
-
----
-
-## 🛠️ 可用命令
-
-### 开发任务
-
-```bash
-task dev:web                # 从仓库根目录启动 Web/Core 开发环境
-task build:docker           # 构建包含 Core 与两套内嵌 UI 的 Web 镜像
-```
-
-### NPM 包构建
-
-```bash
-pnpm run build:core         # 构建 Core NPM 包（包含所有平台二进制）
-pnpm run build:deps         # 构建 Deps NPM 包（包含依赖工具）
-pnpm run npm:build          # 构建所有 NPM 包（Core + Deps）
-
-# 别名（更明确的命名）
-pnpm run npm:build:core     # 同 build:core
-pnpm run npm:build:deps     # 同 build:deps
-```
-
-### NPM 包发布
-
-```bash
-pnpm run npm:publish        # 发布所有 NPM 包
-pnpm run npm:publish:core   # 仅发布 Core NPM 包
-pnpm run npm:publish:deps   # 仅发布 Deps NPM 包
-```
-
-### Core 构建命令
-
-```bash
-pnpm core:dev               # 启动 Core 开发服务
-pnpm core:build             # 编译当前平台开发版本
-pnpm core:build:production  # 编译当前平台生产版本
-```
-
----
-
-## 📦 发布指南
-
-### 1. 开发阶段
-
-```bash
-# 启动开发服务器
-task dev:web
-
-# 构建可部署的 Web 版本
-task build:docker
-```
-
-### 2. 构建 NPM 包
-
-`pnpm run npm:build` 会执行以下步骤：
-
-1. 清理旧的构建产物
-2. 构建所有平台的二进制文件
-3. 生成 NPM 包的 package.json、README 和 install.js
-4. 复制二进制文件和依赖工具到对应的包目录
-
-构建完成后，NPM 包文件位于 `./npm/@mediago/`。
-
-#### 指定版本号
-
-版本号获取优先级：**环境变量 VERSION > Git Tag > 'dev'**
-
-```bash
-# 方法 1: 使用环境变量（推荐）
-VERSION=1.2.3 pnpm run npm:build
-
-# 方法 2: 使用 Git Tag
-git tag v1.2.3
-pnpm run npm:build  # 会自动使用 v1.2.3
-
-# 方法 3: 分别指定 Core 和 Deps 版本
-CORE_VERSION=1.2.3 DEPS_VERSION=1.0.0 pnpm run npm:build
-```
-
-#### 单独构建 Core 或 Deps
-
-```bash
-# 只构建 Core 包
-VERSION=1.2.3 pnpm run build:core
-
-# 只构建 Deps 包
-VERSION=1.0.0 pnpm run build:deps
-```
-
-### 3. 发布到 NPM
-
-> 发布前请先执行 `pnpm run npm:build` 确保包已准备好，并且已经完成 `npm login`。
-
-```bash
-# 发布所有 NPM 包（Core + Deps）
-pnpm run npm:publish
-
-# 仅发布 Core 包
-pnpm run npm:publish:core
-
-# 仅发布 Deps 包
-pnpm run npm:publish:deps
-```
-
-#### NPM 包结构
-
-生成的 NPM 包：
-
-- `@mediago/core` - 主包（根据平台自动安装对应的二进制包）
-- `@mediago/core-darwin-x64` - macOS x64 二进制
-- `@mediago/core-darwin-arm64` - macOS ARM64 二进制
-- `@mediago/core-linux-x64` - Linux x64 二进制
-- `@mediago/core-linux-arm64` - Linux ARM64 二进制
-- `@mediago/core-win32-x64` - Windows x64 二进制
-- `@mediago/core-win32-arm64` - Windows ARM64 二进制
-- `@mediago/deps` - 依赖工具主包
-- `@mediago/deps-*` - 各平台的依赖工具包
-
-**详细说明**: 查看 [版本号管理指南](docs/VERSION_GUIDE.md)
-
----
-
-## 📦 发布包的使用
-
-### Windows
-
-1. 解压 zip 文件
-2. 双击运行 `mediago-core.exe`
-
-### Linux/macOS
-
-1. 解压 zip 文件
-2. 在终端中运行：
-   ```bash
-   cd mediago-core-xxx
-   chmod +x mediago-core
-   ./start.sh
-   ```
-
-### NPM 安装
-
-```bash
-npm install @mediago/core
-# or
-pnpm add @mediago/core
-# or
-yarn add @mediago/core
-
-# 运行
-npx @mediago/core
-```
-
----
-
-## 🔧 环境变量说明
-
-发布包中的程序会自动使用相对路径查找下载器工具：
-
-- `./bin/N_m3u8DL-RE` (或 `.exe`)
-- `./bin/BBDown` (或 `.exe`)
-- `./bin/aria2c` (或 `.exe`)
-
-用户无需配置任何环境变量即可运行！
-
-服务端支持以下运行时环境变量：
-
-- `GIN_MODE` - Gin 运行模式
-- `HOST` - 服务监听地址
-- `PORT` - 服务监听端口
-- `DB_PATH` - SQLite 数据库文件路径
-
-日志级别和日志目录分别通过 `--log-level`、`--log-dir` 命令行参数配置。
-
----
-
-## 🏗️ 项目架构
-
-### 目录结构
+## Layout
 
 ```
-mediago-core/
+apps/core/
+├── assets/          go:embed directories (web/, player/)
 ├── cmd/
-│   └── server/           # 主程序入口
-├── internal/             # 内部包
-│   ├── api/             # API 路由和处理器
-│   ├── config/          # 配置管理
-│   ├── download/        # 下载器实现
-│   ├── events/          # 事件系统
-│   └── task/            # 任务管理
-├── configs/             # 配置文件
-├── templates/           # NPM 包模板文件
-│   ├── *.json.tpl       # package.json 模板
-│   ├── *.md.tpl         # README.md 模板
-│   └── *.js.tpl         # install.js 模板
-├── .bin/                # 下载器工具（按平台）
-├── bin/                 # 编译产物（二进制文件）
-├── npm/                 # NPM 包构建输出
-│   └── @mediago/        # NPM scope
-│       ├── core/        # Core 主包
-│       ├── core-*/      # 各平台 Core 包
-│       ├── deps/        # Deps 主包
-│       └── deps-*/      # 各平台 Deps 包
-└── release/             # 完整发布包
+│   ├── server/      mediago-core HTTP/SSE/MCP server entrypoint
+│   └── cli/         mediago CLI entrypoint
+└── internal/
+    ├── api/         Gin router, middleware, DTOs, handlers
+    ├── app/         Runtime wiring, thread-safe config store
+    ├── core/        Download queue, schema-driven runner, PTY/exec management
+    ├── db/          SQLite setup, models, repositories
+    ├── discovery/   HLS inspection & desktop browser discovery bridge
+    ├── mcp/         Built-in MCP server route
+    ├── mediahttp/   SSRF-hardened HTTP client
+    ├── modules/     Download module update manager
+    ├── service/     Download, conversion, favorite, Docker proxy services
+    └── video/       Local video library and safe file streaming
 ```
-
-### 构建脚本架构
-
-Core 构建实现集中在仓库的 `packages/tooling/src/core-build/`，通过类型化
-TypeScript CLI 调用；仓库根目录的 Task 和 pnpm 命令负责提供稳定的公共入口：
-
-- **cli.ts** - Core 开发、构建和发布命令入口
-- **config.ts** - 配置变量、常量和平台定义
-- **utils.ts** - 通用工具函数（文件操作、命令执行、模板渲染等）
-- **dev.ts** - 开发环境任务（开发服务器、快速编译）
-- **release.ts** - 发布构建任务（构建二进制、打包完整发布包）
-
----
-
-## 📚 完整文档列表
-
-| 文档                                                   | 说明                 | 适合人群   |
-| ------------------------------------------------------ | -------------------- | ---------- |
-| [QUICKSTART.md](QUICKSTART.md)                         | 5 分钟快速启动       | 所有人     |
-| [docs/VERSION_GUIDE.md](docs/VERSION_GUIDE.md)         | 版本号管理指南       | 发布者     |
-| [SWAGGER_GUIDE.md](SWAGGER_GUIDE.md)                   | Swagger API 文档指南 | API 开发者 |
-| [README_core.md](README_core.md)                       | 完整使用文档         | API 使用者 |
-| [FINAL_SUMMARY.md](FINAL_SUMMARY.md)                   | 最终交付总结         | 项目经理   |
-| [IMPLEMENTATION_SUMMARY.md](IMPLEMENTATION_SUMMARY.md) | 实现总结             | 架构师     |
-| [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md)           | 项目结构             | 维护者     |
-| [DELIVERY_CHECKLIST.md](DELIVERY_CHECKLIST.md)         | 交付清单             | QA 测试    |
-
----
-
-## 🎉 项目状态
-
-**✅ 已完成，可直接运行**
-
-- 代码：~700 行（8+ 个 Go 文件）
-- 文档：~70 KB（7+ 份文档）
-- 构建入口：Task + 类型化 Core CLI
-- API 文档：完整 Swagger 支持
-- 测试：完整客户端页面
-- 脚本：模块化 TypeScript
-
----
-
-## ❓ 常见问题
-
-### Q: 如何只打包特定平台？
-
-A: 可以修改 `packages/tooling/src/core-build/config.ts` 中的 `BUILD_PLATFORMS` 数组，注释掉不需要的平台。
-
-### Q: 下载器工具从哪里来？
-
-A: 从项目根目录的 `.bin/<platform>/<arch>/` 目录复制。确保这些文件存在且可执行。
-
-### Q: 如何添加新的下载器工具？
-
-A: 将工具放入 `.bin/<platform>/<arch>/` 目录，它会自动被复制到发布包中。
-
-### Q: 为什么使用 pnpm 而不是 npm？
-
-A: pnpm 更快、更节省磁盘空间。当然你也可以使用 npm 或 yarn，只需将 `pnpm` 替换即可。
-
-### Q: 如何自定义构建流程？
-
-A: 编辑 `packages/tooling/src/core-build/` 下的 TypeScript 模块。所有任务都是模块化的，职责清晰，易于修改和扩展。
-
-### Q: Core 和 Deps 包有什么区别？
-
-A:
-
-- **Core 包**：包含 mediago-core 的二进制文件和配置
-- **Deps 包**：包含依赖的下载工具（N_m3u8DL-RE、BBDown、aria2c、yt-dlp、Deno）
-- 分开发布可以单独更新，减少不必要的下载
-
----
-
-## 📞 获取帮助
-
-有问题？查看文档：
-
-1. **新手入门** → [QUICKSTART.md](QUICKSTART.md)
-2. **API 文档** → [SWAGGER_GUIDE.md](SWAGGER_GUIDE.md) 或访问 http://localhost:8080/swagger/index.html
-3. **API 调用** → [README_core.md](README_core.md)
-4. **故障排查** → [README_core.md#故障排查](README_core.md#故障排查)
-
----
-
-**版本：** v1.0.0
-**最后更新：** 2025-01-24
-**构建工具：** Task + TypeScript

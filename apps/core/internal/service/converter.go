@@ -3,6 +3,7 @@ package service
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,160 @@ import (
 
 	"caorushizi.cn/mediago/internal/logger"
 )
+
+var (
+	ErrInvalidConversionFormat  = errors.New("unsupported output format")
+	ErrInvalidConversionQuality = errors.New("unsupported conversion quality")
+	ErrInvalidConversionInput   = errors.New("invalid conversion input path")
+)
+
+var allowedConversionFormats = map[string]struct{}{
+	"mp4": {}, "mkv": {}, "webm": {}, "mov": {},
+	"mp3": {}, "aac": {}, "flac": {}, "wav": {}, "m4a": {},
+}
+
+var allowedConversionQualities = map[string]struct{}{
+	"": {}, "high": {}, "medium": {}, "low": {},
+}
+
+func validateConversionOptions(outputFormat, quality string) (string, string, error) {
+	format := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(outputFormat), "."))
+	if _, ok := allowedConversionFormats[format]; !ok {
+		return "", "", fmt.Errorf("%w: %q", ErrInvalidConversionFormat, outputFormat)
+	}
+	q := strings.ToLower(strings.TrimSpace(quality))
+	if _, ok := allowedConversionQualities[q]; !ok {
+		return "", "", fmt.Errorf("%w: %q", ErrInvalidConversionQuality, quality)
+	}
+	if q == "" {
+		q = "medium"
+	}
+	return format, q, nil
+}
+
+func sanitizeConversionInputPath(inputPath string) (string, error) {
+	cleaned := strings.TrimSpace(inputPath)
+	if cleaned == "" || strings.HasPrefix(cleaned, "-") || strings.ContainsAny(cleaned, "\r\n\x00") {
+		return "", ErrInvalidConversionInput
+	}
+	// Reject FFmpeg protocol schemes (http://, concat:, subfile:, crypto:, etc.)
+	lower := strings.ToLower(cleaned)
+	if strings.Contains(lower, "://") {
+		return "", ErrInvalidConversionInput
+	}
+	if colon := strings.IndexByte(cleaned, ':'); colon > 1 {
+		return "", ErrInvalidConversionInput
+	}
+	return cleaned, nil
+}
+
+// resolveConfinedConversionInput confines candidate inside confinedRoot using
+// os.OpenRoot before inspecting the filesystem, preventing traversal and
+// symlink escapes outside the configured download directory.
+func resolveConfinedConversionInput(cleaned, confinedRoot string) (string, error) {
+	absRoot, err := filepath.Abs(confinedRoot)
+	if err != nil {
+		return "", ErrInvalidConversionInput
+	}
+	cleanAbsRoot := filepath.Clean(absRoot)
+	resolvedRoot, err := filepath.EvalSymlinks(cleanAbsRoot)
+	if err != nil {
+		resolvedRoot = cleanAbsRoot
+	}
+
+	var rel string
+	if filepath.IsAbs(cleaned) {
+		cleanInput := filepath.Clean(cleaned)
+		if r, relErr := filepath.Rel(resolvedRoot, cleanInput); relErr == nil && filepath.IsLocal(r) {
+			rel = r
+		} else if r, relErr := filepath.Rel(cleanAbsRoot, cleanInput); relErr == nil && filepath.IsLocal(r) {
+			rel = r
+		} else {
+			return "", ErrInvalidConversionInput
+		}
+	} else {
+		rel = filepath.Clean(cleaned)
+		if !filepath.IsLocal(rel) {
+			return "", ErrInvalidConversionInput
+		}
+	}
+
+	root, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return "", ErrInvalidConversionInput
+	}
+	defer root.Close()
+
+	info, err := root.Stat(rel)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", ErrInvalidConversionInput
+	}
+	return filepath.Join(resolvedRoot, rel), nil
+}
+
+// ValidateConversionInput validates HTTP creation inputs without touching
+// unconfined desktop paths before execution. In server/Docker mode
+// (confinedRoot != ""), the input is strictly confined and verified via os.Root.
+func ValidateConversionInput(inputPath, outputFormat, quality, confinedRoot string) (string, string, string, error) {
+	format, q, err := validateConversionOptions(outputFormat, quality)
+	if err != nil {
+		return "", "", "", err
+	}
+	cleaned, err := sanitizeConversionInputPath(inputPath)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if strings.TrimSpace(confinedRoot) != "" {
+		resolved, err := resolveConfinedConversionInput(cleaned, confinedRoot)
+		if err != nil {
+			return "", "", "", err
+		}
+		return resolved, format, q, nil
+	}
+
+	if !filepath.IsAbs(cleaned) {
+		return "", "", "", ErrInvalidConversionInput
+	}
+	return filepath.Clean(cleaned), format, q, nil
+}
+
+// ValidateConversionRequest validates outputFormat, quality, and inputPath
+// before invoking ffmpeg. When confinedRoot is non-empty (server/Docker mode),
+// inputPath must resolve inside confinedRoot.
+func ValidateConversionRequest(inputPath, outputFormat, quality, confinedRoot string) (string, string, string, error) {
+	format, q, err := validateConversionOptions(outputFormat, quality)
+	if err != nil {
+		return "", "", "", err
+	}
+	cleaned, err := sanitizeConversionInputPath(inputPath)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if strings.TrimSpace(confinedRoot) != "" {
+		resolved, err := resolveConfinedConversionInput(cleaned, confinedRoot)
+		if err != nil {
+			return "", "", "", err
+		}
+		return resolved, format, q, nil
+	}
+
+	absInput, err := filepath.Abs(cleaned)
+	if err != nil {
+		return "", "", "", ErrInvalidConversionInput
+	}
+	resolvedInput, err := filepath.EvalSymlinks(absInput)
+	if err != nil {
+		return "", "", "", ErrInvalidConversionInput
+	}
+	info, err := os.Stat(resolvedInput)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", "", "", ErrInvalidConversionInput
+	}
+
+	return resolvedInput, format, q, nil
+}
 
 const maxFFmpegErrorLines = 24
 
@@ -43,22 +198,25 @@ func NewConverter(ffmpegPath func() string) *Converter {
 
 // Start begins an ffmpeg conversion. It blocks until the conversion completes or is cancelled.
 // The onProgress callback is called periodically with the current progress percentage.
-func (c *Converter) Start(id int64, inputPath, outputFormat, quality string, onProgress ProgressCallback) (outputPath string, err error) {
+func (c *Converter) Start(id int64, inputPath, outputFormat, quality, confinedRoot string, onProgress ProgressCallback) (outputPath string, err error) {
 	ffmpegBin := c.ffmpegPath()
 	if ffmpegBin == "" {
 		return "", fmt.Errorf("ffmpeg binary path not configured")
 	}
 
-	// Generate output path: same dir, new extension
-	dir := filepath.Dir(inputPath)
-	base := strings.TrimSuffix(filepath.Base(inputPath), filepath.Ext(inputPath))
-	outputPath = filepath.Join(dir, base+"."+outputFormat)
+	validatedInput, validatedFormat, validatedQuality, err := ValidateConversionRequest(inputPath, outputFormat, quality, confinedRoot)
+	if err != nil {
+		return "", err
+	}
 
-	// Get input duration for progress calculation
-	duration := probeDuration(ffmpegBin, inputPath)
-
-	// Build ffmpeg args
-	args := buildFFmpegArgs(inputPath, outputPath, outputFormat, quality)
+	// Generate output path: same dir, new extension; avoid clobbering input in-place.
+	dir := filepath.Dir(validatedInput)
+	ext := filepath.Ext(validatedInput)
+	base := strings.TrimSuffix(filepath.Base(validatedInput), ext)
+	outputPath = filepath.Join(dir, base+"."+validatedFormat)
+	if filepath.Clean(outputPath) == filepath.Clean(validatedInput) {
+		outputPath = filepath.Join(dir, base+"_converted."+validatedFormat)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	c.mu.Lock()
@@ -71,6 +229,17 @@ func (c *Converter) Start(id int64, inputPath, outputFormat, quality string, onP
 		c.mu.Unlock()
 		cancel()
 	}()
+
+	// Get input duration for progress calculation under a bounded cancellable context
+	probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
+	duration := probeDuration(probeCtx, ffmpegBin, validatedInput)
+	probeCancel()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("conversion cancelled")
+	}
+
+	// Build ffmpeg args
+	args := buildFFmpegArgs(validatedInput, outputPath, validatedFormat, validatedQuality)
 
 	cmd := exec.CommandContext(ctx, ffmpegBin, args...)
 
@@ -134,11 +303,24 @@ func (c *Converter) Stop(id int64) {
 	}
 }
 
+// StopAll cancels every active conversion (used on server shutdown).
+func (c *Converter) StopAll() {
+	c.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(c.cancels))
+	for _, cancel := range c.cancels {
+		cancels = append(cancels, cancel)
+	}
+	c.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
 // probeDuration uses ffprobe to get the input file duration.
-func probeDuration(ffmpegBin, inputPath string) time.Duration {
+func probeDuration(ctx context.Context, ffmpegBin, inputPath string) time.Duration {
 	ffprobe := companionBinaryPath(ffmpegBin, "ffprobe")
 	if _, err := os.Stat(ffprobe); err == nil {
-		cmd := exec.Command(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", inputPath)
+		cmd := exec.CommandContext(ctx, ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", inputPath)
 		out, cmdErr := cmd.Output()
 		if cmdErr == nil {
 			if duration := parseSecondsDuration(strings.TrimSpace(string(out))); duration > 0 {
@@ -151,7 +333,7 @@ func probeDuration(ffmpegBin, inputPath string) time.Duration {
 
 	// Some dependency bundles contain ffmpeg without ffprobe. Reading the input
 	// metadata through ffmpeg is fast and still provides the duration.
-	cmd := exec.Command(ffmpegBin, "-hide_banner", "-i", inputPath)
+	cmd := exec.CommandContext(ctx, ffmpegBin, "-hide_banner", "-i", inputPath)
 	out, _ := cmd.CombinedOutput()
 	if duration := parseFFmpegDuration(string(out)); duration > 0 {
 		return duration

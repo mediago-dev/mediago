@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -45,6 +44,7 @@ func (r *ExecRunner) RunWithOptions(ctx context.Context, binPath string, args []
 		return err
 	}
 	cmd := exec.Command(binPath, args...)
+	configureExecProcessGroup(cmd)
 	if options.Environment != nil {
 		cmd.Env = options.Environment
 	}
@@ -80,12 +80,11 @@ func (r *ExecRunner) RunWithOptions(ctx context.Context, binPath string, args []
 	// read pipe lines and normalize to UTF-8
 	var outputMu sync.Mutex
 	readPipe := func(scanner *bufio.Scanner) {
-		if options.OutputLines {
-			scanner.Split(splitTerminalLine)
-		}
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+		scanner.Split(splitTerminalLine)
 		for scanner.Scan() {
 			b := scanner.Bytes()
-			if options.OutputLines && len(b) == 0 {
+			if len(b) == 0 {
 				continue
 			}
 			line := decodeToUTF8(b)
@@ -134,21 +133,21 @@ func (r *ExecRunner) RunWithOptions(ctx context.Context, binPath string, args []
 		return err
 	case <-ctx.Done():
 		if gracefulStopRequested(options) {
-			if err := cmd.Process.Signal(os.Interrupt); err == nil {
+			if err := interruptExecProcess(cmd); err == nil {
 				timer := time.NewTimer(gracefulStopPeriod(options))
 				select {
 				case <-cmdDone:
 					timer.Stop()
 				case <-timer.C:
-					_ = cmd.Process.Kill()
+					_ = killExecProcess(cmd)
 					<-cmdDone
 				}
 			} else {
-				_ = cmd.Process.Kill()
+				_ = killExecProcess(cmd)
 				<-cmdDone
 			}
 		} else {
-			_ = cmd.Process.Kill()
+			_ = killExecProcess(cmd)
 			<-cmdDone
 		}
 		waitForReaders()

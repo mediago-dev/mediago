@@ -27,6 +27,7 @@ import { CircleHelp, Languages } from "lucide-react";
 import { useAuthApi } from "@/hooks/use-auth-api";
 import { useMemoizedFn } from "ahooks";
 import { useNavigate } from "react-router-dom";
+import { toast } from "@/components/ui/toast";
 import { setAppStoreSelector, useAppStore } from "@/store/app";
 import { useShallow } from "zustand/react/shallow";
 
@@ -41,6 +42,7 @@ export default function SigninPage() {
   const languageOptions = [
     { value: AppLanguage.System, label: t("followSystem") },
     { value: AppLanguage.ZH, label: "简体中文" },
+    { value: AppLanguage.ZH_TW, label: "繁體中文" },
     { value: AppLanguage.EN, label: "English" },
     { value: AppLanguage.IT, label: "Italiano" },
   ];
@@ -62,7 +64,7 @@ export default function SigninPage() {
           const repeatPassword = formData.get("repeat-password") as string;
 
           if (password !== repeatPassword) {
-            alert(t("passwordNotMatch"));
+            toast.add({ title: t("passwordNotMatch"), type: "error" });
             return;
           }
 
@@ -76,7 +78,10 @@ export default function SigninPage() {
 
         navigate("/");
       } catch {
-        alert(t(isSetuped ? "signinFailed" : "setupFailed"));
+        toast.add({
+          title: t(isSetuped ? "signinFailed" : "setupFailed"),
+          type: "error",
+        });
       } finally {
         setSubmitting(false);
       }

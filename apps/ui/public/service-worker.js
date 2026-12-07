@@ -65,10 +65,10 @@ async function redirectShareRequest(request) {
   return Response.redirect(target, 303);
 }
 
-async function networkFirstNavigation(request) {
+async function networkFirstNavigation(request, pathname) {
   try {
     const response = await fetch(request);
-    if (response.ok) {
+    if (response.ok && pathname === "/") {
       const cache = await caches.open(CACHE_NAME);
       await cache.put("/", response.clone());
     }
@@ -76,6 +76,17 @@ async function networkFirstNavigation(request) {
   } catch {
     return (await caches.match("/")) || Response.error();
   }
+}
+
+function isExcludedNavigationPath(pathname) {
+  return (
+    pathname === "/player" ||
+    pathname.startsWith("/player/") ||
+    pathname === "/api" ||
+    pathname.startsWith("/api/") ||
+    pathname === "/videos" ||
+    pathname.startsWith("/videos/")
+  );
 }
 
 self.addEventListener("fetch", (event) => {
@@ -94,7 +105,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (request.method === "GET" && request.mode === "navigate") {
-    event.respondWith(networkFirstNavigation(request));
+  if (
+    request.method === "GET" &&
+    request.mode === "navigate" &&
+    url.origin === self.location.origin &&
+    !isExcludedNavigationPath(url.pathname)
+  ) {
+    event.respondWith(networkFirstNavigation(request, url.pathname));
   }
 });

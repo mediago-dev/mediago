@@ -1,43 +1,26 @@
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { provide } from "@inversifyjs/binding-decorators";
 import {
   type ApiResponse,
-  type CreateTaskResponse,
-  MediaGoClient,
-  MediaGoBridgeClient,
-  type TaskEventEmitter,
-  TaskStatus,
-} from "@mediago/core-sdk";
-import { ServiceRunner } from "@mediago/service-runner";
-import {
-  DownloadProgress,
-  DownloadStatus,
-  downloadModulePath,
   type DownloadModuleRequest,
   type DownloadModuleStatus,
-  type DownloadType,
+  type DownloadProgress,
+  DownloadStatus,
+  downloadModulePath,
 } from "@mediago/common";
-import { inject, injectable } from "inversify";
 import {
   resolveCoreBinaries,
   resolveDepsBinaries,
 } from "../utils/binaryResolver";
-import ElectronLogger from "../vendor/ElectronLogger";
-import { DiscoveryExecutorService } from "./discovery-executor.service";
-
-export interface DownloadTaskOptions {
-  deleteSegments: boolean;
-  folder?: string;
-  headers?: string[];
-  id: string;
-  localDir: string;
-  name: string;
-  proxy?: string;
-  type: DownloadType;
-  url: string;
-}
+import type ElectronLogger from "../vendor/ElectronLogger";
+import {
+  CoreClient,
+  MediaGoBridgeClient,
+  type TaskEventEmitter,
+} from "./core-client";
+import type { DiscoveryExecutorService } from "./discovery-executor.service";
+import { ServiceRunner } from "./service-runner";
 
 export interface DownloadServiceOptions {
   logDir: string;
@@ -51,12 +34,10 @@ interface DownloaderStartOperation {
   started: boolean;
 }
 
-@injectable()
-@provide()
 export class DownloaderServer extends EventEmitter {
   private serverUrl = "";
   private bridgeToken = "";
-  private client: MediaGoClient | null = null;
+  private client: CoreClient | null = null;
   private runner: ServiceRunner | null = null;
   private events: TaskEventEmitter | null = null;
   private discoveryStarted = false;
@@ -64,11 +45,11 @@ export class DownloaderServer extends EventEmitter {
   private stopping: Promise<void> | null = null;
   private shutdownFailed = false;
   private pollingTimer: ReturnType<typeof setInterval> | null = null;
+  private pollingInFlight = false;
+  private pollingEpoch = 0;
 
   constructor(
-    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
-    @inject(DiscoveryExecutorService)
     private readonly discoveryExecutor: DiscoveryExecutorService,
   ) {
     super();
@@ -95,7 +76,7 @@ export class DownloaderServer extends EventEmitter {
         executableName: "mediago-core",
         executableDir: path.dirname(core.coreBin),
         preferredPort: 39719,
-        internal: false,
+        host: "127.0.0.1",
         extraEnv: {
           MEDIAGO_ELECTRON_BRIDGE_TOKEN: bridgeToken,
         },
@@ -110,6 +91,28 @@ export class DownloaderServer extends EventEmitter {
     } catch (error) {
       return Promise.reject(error);
     }
+
+    runner.on("error", (error) => {
+      this.logger.error("MediaGo Core process error:", error);
+    });
+    runner.on("stderr", (chunk) => {
+      const text = chunk.toString("utf8").trim();
+      if (text) this.logger.warn("[mediago-core stderr]", text);
+    });
+    runner.on("exit", (code, signal) => {
+      if (this.runner === runner && !this.stopping) {
+        this.logger.error(
+          `MediaGo Core exited unexpectedly (code=${code}, signal=${signal})`,
+        );
+        this.stopPolling();
+        this.events?.close();
+        this.events = null;
+        this.client = null;
+        this.runner = null;
+        this.serverUrl = "";
+        this.bridgeToken = "";
+      }
+    });
 
     this.runner = runner;
     const operation = {
@@ -143,9 +146,7 @@ export class DownloaderServer extends EventEmitter {
 
     this.logger.info("Downloader server started at:", this.serverUrl);
 
-    this.client = new MediaGoClient({
-      baseURL: this.serverUrl,
-    });
+    this.client = new CoreClient(this.serverUrl);
     this.discoveryExecutor.start(
       new MediaGoBridgeClient({
         baseURL: this.serverUrl,
@@ -163,7 +164,7 @@ export class DownloaderServer extends EventEmitter {
 
     events.on("download-success", (payload) => {
       this.emit("download-success", payload.id);
-      this.stopPollingIfIdle();
+      void this.stopPollingIfIdle();
     });
 
     events.on("download-failed", (payload) => {
@@ -174,12 +175,12 @@ export class DownloaderServer extends EventEmitter {
         payload.errorCode,
         payload.dependency,
       );
-      this.stopPollingIfIdle();
+      void this.stopPollingIfIdle();
     });
 
     events.on("download-stop", (payload) => {
       this.emit("download-stop", payload.id);
-      this.stopPollingIfIdle();
+      void this.stopPollingIfIdle();
     });
 
     events.on("config-changed", (payload) => {
@@ -289,30 +290,7 @@ export class DownloaderServer extends EventEmitter {
     if (closeFailed) throw closeError;
   }
 
-  async startTask(
-    opts: DownloadTaskOptions,
-  ): Promise<CreateTaskResponse | undefined> {
-    const taskResult = await this.client?.createTask({
-      id: opts.id,
-      type: opts.type as any,
-      url: opts.url,
-      name: opts.name,
-      folder: opts.folder,
-      headers: opts.headers,
-    });
-    return taskResult?.data;
-  }
-
-  async stopTask(id: string) {
-    return this.client?.stopTask(id);
-  }
-
-  async getTaskLogs(id: string) {
-    const logResult = await this.client?.getTaskLogs(id);
-    return logResult?.data.log || "";
-  }
-
-  getClient(): MediaGoClient {
+  getClient(): CoreClient {
     if (!this.client) {
       throw new Error("DownloaderServer not started");
     }
@@ -324,8 +302,8 @@ export class DownloaderServer extends EventEmitter {
   ): Promise<DownloadModuleStatus> {
     if (!this.serverUrl || !this.bridgeToken)
       throw new Error("MediaGo Core is unavailable");
-    const path = downloadModulePath(request.action, request.moduleId);
-    const response = await fetch(`${this.serverUrl}/api/bridge${path}`, {
+    const modulePath = downloadModulePath(request.action, request.moduleId);
+    const response = await fetch(`${this.serverUrl}/api/bridge${modulePath}`, {
       method: request.action === "status" ? "GET" : "POST",
       headers: {
         Authorization: `Bearer ${this.bridgeToken}`,
@@ -354,36 +332,35 @@ export class DownloaderServer extends EventEmitter {
   }
 
   private startPolling() {
+    this.pollingEpoch += 1;
     if (this.pollingTimer) return;
-    this.pollingTimer = setInterval(async () => {
-      if (!this.client) return;
+    this.pollingTimer = setInterval(() => {
+      if (!this.client || this.pollingInFlight) return;
+      this.pollingInFlight = true;
 
-      try {
-        const { data } = await this.client.listTasks();
+      void this.client
+        .listTasks()
+        .then(({ data }) => {
+          const tasks: DownloadProgress[] = data.tasks
+            .filter((task) => task.status === DownloadStatus.Downloading)
+            .map((task) => ({
+              id: Number(task.id),
+              type: task.type,
+              percent: String(task.percent ?? 0),
+              speed: task.speed || "",
+              isLive: task.isLive || false,
+              startedAt: task.startedAt,
+              status: task.status,
+            }));
 
-        const tasks: DownloadProgress[] = data.tasks
-          .filter(
-            (task) =>
-              task.percent &&
-              task.percent > 0 &&
-              task.percent < 100 &&
-              task.status === TaskStatus.Downloading,
-          )
-          .map((task) => ({
-            id: Number(task.id),
-            type: task.type,
-            percent: String(task.percent || 0),
-            speed: task.speed || "",
-            isLive: task.isLive || false,
-            status: task.status as unknown as DownloadStatus,
-          }));
-
-        if (tasks.length > 0) {
-          this.emit("download-progress", tasks);
-        }
-      } catch {
-        // ignore
-      }
+          if (tasks.length > 0) {
+            this.emit("download-progress", tasks);
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          this.pollingInFlight = false;
+        });
     }, 1000);
   }
 
@@ -396,10 +373,12 @@ export class DownloaderServer extends EventEmitter {
 
   private async stopPollingIfIdle() {
     if (!this.client) return;
+    const epoch = this.pollingEpoch;
     try {
       const { data } = await this.client.listTasks();
+      if (epoch !== this.pollingEpoch) return;
       const hasActive = data.tasks.some(
-        (task) => task.status === TaskStatus.Downloading,
+        (task) => task.status === DownloadStatus.Downloading,
       );
       if (!hasActive) {
         this.stopPolling();

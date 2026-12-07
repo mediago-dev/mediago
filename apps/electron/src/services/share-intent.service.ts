@@ -1,6 +1,4 @@
-import { provide } from "@inversifyjs/binding-decorators";
 import { SHARE_INTENT_TTL_MS, type ShareIntent } from "@mediago/common";
-import { injectable } from "inversify";
 import { defaultScheme } from "../constants";
 import { parseShareIntentProtocolUrl } from "./share-intent-parser";
 
@@ -12,8 +10,6 @@ export interface ExternalInvocationResult {
   queued: number;
 }
 
-@injectable()
-@provide()
 export default class ShareIntentService {
   private pending: ShareIntent[] = [];
   private readonly recent = new Map<string, number>();

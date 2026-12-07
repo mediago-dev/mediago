@@ -1,25 +1,18 @@
 import { join } from "node:path";
 import { win32 } from "node:path/win32";
 
-// ============================================================
-// Configuration Variables
-// ============================================================
-
 export const config = {
   APP_NAME: "mediago-core",
   CMD_PATH: "./cmd/server",
   CLI_APP_NAME: "mediago",
   CLI_CMD_PATH: "./cmd/cli",
   BIN_DIR: "./bin",
-  RELEASE_DIR: "./release",
   DEPS_DIR: join("..", "..", ".deps"),
-  TOOLS_BIN_DIR: join("..", "..", ".deps"),
   WORKSPACE_DIR: join("..", ".."),
   GO_LDFLAGS: "-s -w",
   MAIN_UI_BUILD_DIR: join("..", "ui", "build", "server"),
   MAIN_UI_ASSETS_DIR: join("assets", "web"),
-  PLAYER_UI_DIR: join("..", "player-ui"),
-  PLAYER_UI_BUILD_DIR: join("..", "player-ui", "dist"),
+  PLAYER_UI_BUILD_DIR: join("..", "ui", "build", "player"),
   PLAYER_ASSETS_DIR: join("assets", "player"),
 };
 
@@ -41,84 +34,3 @@ export const devConfig = {
   proxy: "",
   use_proxy: false,
 };
-
-export interface BuildConfig {
-  goos: string;
-  goarch: string;
-  platform?: string;
-  arch?: string;
-}
-
-export interface PlatformDefinition extends BuildConfig {
-  id: string;
-  toolsPlatform: string;
-  toolsArch: string;
-}
-
-export const releaseConfig = {
-  packagesDir: "packages",
-  packageBinDir: "bin",
-  packageConfigsDir: "configs",
-  packageLogsDir: "logs",
-  readmeFile: "README.txt",
-  startScript: "start.sh",
-  downloadSchema: join("configs", "config.json"),
-};
-
-export const PLATFORMS: PlatformDefinition[] = [
-  {
-    id: "linux-x64",
-    goos: "linux",
-    goarch: "amd64",
-    toolsPlatform: "linux",
-    toolsArch: "x64",
-  },
-  {
-    id: "linux-arm64",
-    goos: "linux",
-    goarch: "arm64",
-    toolsPlatform: "linux",
-    toolsArch: "arm64",
-  },
-  {
-    id: "darwin-x64",
-    goos: "darwin",
-    goarch: "amd64",
-    toolsPlatform: "darwin",
-    toolsArch: "x64",
-  },
-  {
-    id: "darwin-arm64",
-    goos: "darwin",
-    goarch: "arm64",
-    toolsPlatform: "darwin",
-    toolsArch: "arm64",
-  },
-  {
-    id: "win32-x64",
-    goos: "windows",
-    goarch: "amd64",
-    toolsPlatform: "win32",
-    toolsArch: "x64",
-  },
-  {
-    id: "win32-arm64",
-    goos: "windows",
-    goarch: "arm64",
-    toolsPlatform: "win32",
-    toolsArch: "arm64",
-  },
-];
-
-export const BUILD_PLATFORMS: BuildConfig[] = PLATFORMS.map(
-  ({ goos, goarch }) => ({ goos, goarch }),
-);
-
-export const PACKAGE_PLATFORMS: BuildConfig[] = PLATFORMS.map(
-  ({ goos, goarch, toolsPlatform, toolsArch }) => ({
-    goos,
-    goarch,
-    platform: toolsPlatform,
-    arch: toolsArch,
-  }),
-);

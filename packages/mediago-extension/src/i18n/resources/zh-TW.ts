@@ -148,6 +148,7 @@ const resource = {
   errors: {
     serverUrlRequired: "請先填寫伺服器 URL",
     dockerServerRequired: "Docker 模式必須填寫伺服器 URL",
+    dockerServerInvalidUrl: "伺服器 URL 必須以 http:// 或 https:// 開頭",
     schemaBatchNotSupported:
       "Schema 模式一次只能匯入一條；批次匯入請切換到 HTTP 模式（Options 頁）",
     schemaHeadersNotSupported:

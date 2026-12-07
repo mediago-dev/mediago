@@ -4,8 +4,6 @@ export const CORE_BUILD_COMMANDS = [
   "dev",
   "build",
   "build:production",
-  "release:build",
-  "release",
 ] as const;
 
 export type CoreBuildCommand = (typeof CORE_BUILD_COMMANDS)[number];
@@ -14,22 +12,14 @@ export interface CoreBuildOperations {
   dev(): Promise<void>;
   devBuild(): Promise<void>;
   productionBuild(): Promise<void>;
-  releaseBuild(): Promise<void>;
-  releasePackageFull(): Promise<void>;
 }
 
 async function loadDefaultOperations(): Promise<CoreBuildOperations> {
-  const [development, release] = await Promise.all([
-    import("./dev"),
-    import("./release"),
-  ]);
-
+  const development = await import("./dev");
   return {
     dev: development.dev,
     devBuild: development.devBuild,
     productionBuild: development.productionBuild,
-    releaseBuild: release.releaseBuild,
-    releasePackageFull: release.releasePackageFull,
   };
 }
 
@@ -57,12 +47,6 @@ export async function runCoreBuildCommand(
       return;
     case "build:production":
       await operations.productionBuild();
-      return;
-    case "release:build":
-      await operations.releaseBuild();
-      return;
-    case "release":
-      await operations.releasePackageFull();
       return;
   }
 }

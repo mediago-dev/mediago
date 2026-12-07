@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"sync"
 
 	"caorushizi.cn/mediago/internal/api/sse"
 	"caorushizi.cn/mediago/internal/db"
@@ -9,16 +10,48 @@ import (
 	"caorushizi.cn/mediago/internal/logger"
 )
 
+const maxConcurrentConversions = 2
+
 // ConversionService is the business logic layer for conversion records.
 type ConversionService struct {
-	repo      *repo.ConversionRepository
-	converter *Converter
-	hub       *sse.Hub
+	repo         *repo.ConversionRepository
+	converter    *Converter
+	hub          *sse.Hub
+	confinedRoot func() string
+
+	mu      sync.Mutex
+	running map[int64]bool
+	stopped map[int64]bool
+	sem     chan struct{}
 }
 
 // NewConversionService creates a ConversionService.
-func NewConversionService(repo *repo.ConversionRepository, converter *Converter, hub *sse.Hub) *ConversionService {
-	return &ConversionService{repo: repo, converter: converter, hub: hub}
+// When confinedRoot returns a non-empty directory (server/Docker mode),
+// conversion inputs are strictly confined to that root.
+func NewConversionService(repo *repo.ConversionRepository, converter *Converter, hub *sse.Hub, confinedRoot func() string) *ConversionService {
+	return &ConversionService{
+		repo:         repo,
+		converter:    converter,
+		hub:          hub,
+		confinedRoot: confinedRoot,
+		running:      make(map[int64]bool),
+		stopped:      make(map[int64]bool),
+		sem:          make(chan struct{}, maxConcurrentConversions),
+	}
+}
+
+func (s *ConversionService) rootDir() string {
+	if s.confinedRoot == nil {
+		return ""
+	}
+	return s.confinedRoot()
+}
+
+// Close cancels all running conversions.
+func (s *ConversionService) Close() {
+	if s.converter != nil {
+		s.converter.StopAll()
+	}
 }
 
 // AddConversionInput holds the input for adding a conversion record.
@@ -47,20 +80,35 @@ func (s *ConversionService) GetConversions(current, pageSize int) (*ConversionPa
 	}, nil
 }
 
-// AddConversion adds a conversion record.
+// AddConversion adds a conversion record after validating path, format, and quality.
 func (s *ConversionService) AddConversion(input *AddConversionInput) (*db.Conversion, error) {
+	validatedPath, validatedFormat, validatedQuality, err := ValidateConversionInput(
+		input.Path,
+		input.OutputFormat,
+		input.Quality,
+		s.rootDir(),
+	)
+	if err != nil {
+		return nil, err
+	}
 	conv := &db.Conversion{
 		Name:         input.Name,
-		Path:         input.Path,
-		OutputFormat: input.OutputFormat,
-		Quality:      input.Quality,
+		Path:         validatedPath,
+		OutputFormat: validatedFormat,
+		Quality:      validatedQuality,
 		Status:       "pending",
 	}
 	return s.repo.Create(conv)
 }
 
-// DeleteConversion removes a conversion record.
+// DeleteConversion stops any active conversion and removes the record.
 func (s *ConversionService) DeleteConversion(id int64) error {
+	s.mu.Lock()
+	if s.running[id] {
+		s.stopped[id] = true
+	}
+	s.mu.Unlock()
+	s.converter.Stop(id)
 	return s.repo.Delete(id)
 }
 
@@ -71,27 +119,64 @@ func (s *ConversionService) FindByIDOrFail(id int64) (*db.Conversion, error) {
 
 // StartConversion begins an ffmpeg conversion for the given record.
 func (s *ConversionService) StartConversion(id int64) error {
+	s.mu.Lock()
+	if s.running[id] {
+		s.mu.Unlock()
+		return fmt.Errorf("conversion %d is already running", id)
+	}
 	conv, err := s.repo.FindByIDOrFail(id)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	if conv.Status != "pending" && conv.Status != "failed" {
+		s.mu.Unlock()
 		return fmt.Errorf("conversion %d is not in a startable state (status: %s)", id, conv.Status)
 	}
 
-	// Set status to converting
 	if err := s.repo.UpdateStatus(id, "converting", 0, "", nil); err != nil {
+		s.mu.Unlock()
 		return err
 	}
+	s.running[id] = true
+	delete(s.stopped, id)
+	s.mu.Unlock()
 
 	s.hub.Broadcast("conversion-start", map[string]any{"id": id})
 
-	// Run in background
 	go func() {
-		outputPath, convErr := s.converter.Start(id, conv.Path, conv.OutputFormat, conv.Quality, func(progress int) {
+		s.sem <- struct{}{}
+		defer func() {
+			<-s.sem
+			s.mu.Lock()
+			delete(s.running, id)
+			delete(s.stopped, id)
+			s.mu.Unlock()
+		}()
+
+		s.mu.Lock()
+		wasStopped := s.stopped[id]
+		s.mu.Unlock()
+		if wasStopped {
+			return
+		}
+
+		lastPct := -1
+		outputPath, convErr := s.converter.Start(id, conv.Path, conv.OutputFormat, conv.Quality, s.rootDir(), func(progress int) {
+			if progress == lastPct {
+				return
+			}
+			lastPct = progress
 			_ = s.repo.UpdateStatus(id, "converting", progress, "", nil)
 			s.hub.Broadcast("conversion-progress", map[string]any{"id": id, "progress": progress})
 		})
+
+		s.mu.Lock()
+		userStopped := s.stopped[id]
+		s.mu.Unlock()
+		if userStopped {
+			return
+		}
 
 		if convErr != nil {
 			errMsg := convErr.Error()
@@ -111,6 +196,9 @@ func (s *ConversionService) StartConversion(id int64) error {
 
 // StopConversion cancels a running conversion.
 func (s *ConversionService) StopConversion(id int64) error {
+	s.mu.Lock()
+	s.stopped[id] = true
+	s.mu.Unlock()
 	s.converter.Stop(id)
 	errMsg := "cancelled by user"
 	if err := s.repo.UpdateStatus(id, "failed", 0, "", &errMsg); err != nil {

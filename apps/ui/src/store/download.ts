@@ -33,6 +33,7 @@ type Actions = {
   clearCount: () => void;
   increase: () => void;
   setEvents: (events: DownloadEvent[]) => void;
+  removeEvent: (id: number) => void;
 };
 
 export const useDownloadStore = create<DownloadStore & Actions>()(
@@ -71,6 +72,13 @@ export const useDownloadStore = create<DownloadStore & Actions>()(
           normalized.map((item) => [String(item.id), item]),
         );
       }),
+    removeEvent: (id: number) =>
+      set((state) => {
+        const key = String(id);
+        if (!state.eventsMap.has(key)) return;
+        state.eventsMap.delete(key);
+        state.events = state.events.filter((item) => item.id !== id);
+      }),
   })),
 );
 
@@ -82,5 +90,6 @@ export const downloadStoreSelector = (state: DownloadStore & Actions) => {
     events: state.events,
     eventsMap: state.eventsMap,
     setEvents: state.setEvents,
+    removeEvent: state.removeEvent,
   };
 };

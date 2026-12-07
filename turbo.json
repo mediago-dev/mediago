@@ -1,30 +1,62 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "stream",
-  "globalEnv": [
-    "APP_TARGET",
-    "NODE_ENV",
-    "MEDIAGO_PROFILE",
-    "APP_VERSION",
-    "APP_NAME",
-    "APP_TD_APPID"
-  ],
+  "globalDependencies": ["apps/electron/app/package.json", ".env", ".env.*"],
+  "globalEnv": ["NODE_ENV", "APP_VERSION"],
   "globalPassThroughEnv": [
     "MEDIAGO_DEPS_ROOT",
     "MEDIAGO_DEPS_DIR",
-    "MEDIAGO_CORE_BIN"
+    "MEDIAGO_CORE_BIN",
+    "MEDIAGO_PROFILE"
   ],
   "tasks": {
     "dev": {
       "cache": false,
       "persistent": true,
       "dependsOn": ["^build"],
-      "passThroughEnv": ["OPEN_DEVTOOLS"]
+      "passThroughEnv": [
+        "OPEN_DEVTOOLS",
+        "APP_TARGET",
+        "APP_NAME",
+        "MEDIAGO_DEV_HOST"
+      ]
+    },
+    "dev:main": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["^build"],
+      "passThroughEnv": [
+        "OPEN_DEVTOOLS",
+        "APP_TARGET",
+        "APP_NAME",
+        "MEDIAGO_DEV_HOST"
+      ]
     },
     "build": {
       "cache": true,
       "persistent": false,
+      "env": ["APP_TARGET", "APP_NAME", "APP_TD_APPID"],
       "outputs": ["build/**", "dist/**"],
+      "dependsOn": ["^build"]
+    },
+    "@mediago/ui#build:electron": {
+      "cache": true,
+      "persistent": false,
+      "env": ["APP_NAME", "APP_TD_APPID"],
+      "outputs": ["build/electron/**"],
+      "dependsOn": ["^build"]
+    },
+    "@mediago/ui#build:server": {
+      "cache": true,
+      "persistent": false,
+      "env": ["APP_NAME", "APP_TD_APPID"],
+      "outputs": ["build/server/**"],
+      "dependsOn": ["^build"]
+    },
+    "@mediago/ui#build:player": {
+      "cache": true,
+      "persistent": false,
+      "outputs": ["build/player/**"],
       "dependsOn": ["^build"]
     },
     "lint": {

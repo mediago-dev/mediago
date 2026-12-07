@@ -4,6 +4,7 @@ vars:
   REQUIRED_TASK_VERSION: 3.51.1
   MEDIAGO_DEPS_ROOT: '{{default (printf "%s/.deps" .ROOT_DIR) .MEDIAGO_DEPS_ROOT}}'
   MEDIAGO_WEB_RUNTIME_ROOT: '{{default (printf "%s/.task/web-core" .ROOT_DIR) .MEDIAGO_WEB_RUNTIME_ROOT}}'
+  MEDIAGO_PLATFORM_KEY: '{{if eq OS "windows"}}win32{{else}}{{OS}}{{end}}-{{if eq ARCH "amd64"}}x64{{else}}{{ARCH}}{{end}}'
 
 tasks:
   doctor:
@@ -11,7 +12,7 @@ tasks:
     preconditions:
       - sh: >-
           node -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > 24 || (major === 24 && minor >= 14) ? 0 : 1)"
-        msg: Node 24.14.0 or newer is MediaGo's bootstrap prerequisite. Without a usable Node runtime, doctor cannot aggregate the remaining diagnostics. Install or switch Node (for example, mise use node@24.14.0), then retry.
+        msg: Node 24.14.0 or newer is MediaGo's bootstrap prerequisite. Without a usable Node runtime, doctor cannot aggregate the remaining diagnostics. Install or switch Node (for example, mise use node@24.14.1), then retry.
     env:
       MEDIAGO_TASK_VERSION: "{{.TASK_VERSION}}"
       MEDIAGO_REQUIRED_TASK_VERSION: "{{.REQUIRED_TASK_VERSION}}"
@@ -68,7 +69,7 @@ tasks:
       - task: internal:docs:dev
 
   check:
-    desc: Run lint, formatting, and type checks
+    desc: Run lint, formatting, type, and Go vet checks
     cmds:
       - task: internal:require-task-version
       - task: internal:check
@@ -320,7 +321,7 @@ tasks:
     preconditions:
       - sh: >-
           node -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > 24 || (major === 24 && minor >= 14) ? 0 : 1)"
-        msg: Node 24.14.0 or newer is required to install MediaGo's workspace dependencies. Install or switch Node (for example, mise use node@24.14.0), then retry.
+        msg: Node 24.14.0 or newer is required to install MediaGo's workspace dependencies. Install or switch Node (for example, mise use node@24.14.1), then retry.
     method: timestamp
     sources:
       - package.json
@@ -330,7 +331,6 @@ tasks:
       - apps/*/package.json
       - apps/*/app/package.json
       - packages/*/package.json
-      - packages/*/*/package.json
     generates:
       - node_modules/.pnpm/lock.yaml
     cmds:
@@ -339,10 +339,7 @@ tasks:
   internal:deps:runtime:
     internal: true
     run: once
-    vars: &runtime-vars
-      MEDIAGO_PLATFORM_KEY:
-        sh: node packages/tooling/src/runtime-deps/print-platform-key.ts
-    env: &runtime-env
+    env:
       MEDIAGO_DEPS_ROOT: "{{.MEDIAGO_DEPS_ROOT}}"
       MEDIAGO_DEPS_DIR: "{{.MEDIAGO_DEPS_ROOT}}/{{.MEDIAGO_PLATFORM_KEY}}"
     deps:
@@ -353,10 +350,7 @@ tasks:
 
   internal:dev:all:
     internal: true
-    vars: &development-runtime-vars
-      MEDIAGO_PROFILE: '{{default "development" .MEDIAGO_PROFILE}}'
-      MEDIAGO_PLATFORM_KEY:
-        sh: node packages/tooling/src/runtime-deps/print-platform-key.ts
+    vars: *development-profile-vars
     env: &development-runtime-env
       MEDIAGO_PROFILE: "{{.MEDIAGO_PROFILE}}"
       MEDIAGO_DEPS_ROOT: "{{.MEDIAGO_DEPS_ROOT}}"
@@ -394,7 +388,7 @@ tasks:
 
   internal:dev:web:
     internal: true
-    vars: *development-runtime-vars
+    vars: *development-profile-vars
     env: *development-runtime-env
     dotenv: *profile-dotenv
     requires: *profile-requires
@@ -413,7 +407,7 @@ tasks:
 
   internal:dev:electron:
     internal: true
-    vars: *development-runtime-vars
+    vars: *development-profile-vars
     env: *development-runtime-env
     dotenv: *profile-dotenv
     requires: *profile-requires
@@ -423,27 +417,27 @@ tasks:
       - task: internal:core:build
       - task: internal:electron:prepare-development-runtime
     cmds:
-      - pnpm start:electron
+      - task: internal:dev:electron:processes
+
+  internal:dev:electron:processes:
+    internal: true
+    deps:
+      - task: internal:electron:run
+      - task: internal:ui:run:electron
 
   internal:core:run:web:
     internal: true
-    vars:
-      MEDIAGO_PLATFORM_KEY:
-        sh: node packages/tooling/src/runtime-deps/print-platform-key.ts
-      MEDIAGO_DEPS_DIR: '{{default (printf "%s/%s" .MEDIAGO_DEPS_ROOT .MEDIAGO_PLATFORM_KEY) .MEDIAGO_DEPS_DIR}}'
-      CORE_EXE_SUFFIX:
-        sh: >-
-          node -e "process.stdout.write(process.platform === 'win32' ? '.exe' : '')"
     env:
-      MEDIAGO_DEPS_DIR: "{{.MEDIAGO_DEPS_DIR}}"
+      MEDIAGO_DEPS_ROOT: "{{.MEDIAGO_DEPS_ROOT}}"
+      MEDIAGO_DEPS_DIR: "{{.MEDIAGO_DEPS_ROOT}}/{{.MEDIAGO_PLATFORM_KEY}}"
       MEDIAGO_RUNTIME_ROOT: "{{.MEDIAGO_WEB_RUNTIME_ROOT}}"
     cmds:
-      - '"{{.ROOT_DIR}}/apps/core/bin/mediago-core{{.CORE_EXE_SUFFIX}}" --port=9900 --enable-auth --log-level=debug'
+      - node packages/tooling/src/core-build/serve-web.ts
 
   internal:electron:run:
     internal: true
     cmds:
-      - pnpm exec cross-env APP_TARGET=electron turbo run dev -F @mediago/electron
+      - pnpm exec cross-env APP_TARGET=electron turbo run dev:main -F @mediago/electron
 
   internal:ui:run:electron:
     internal: true
@@ -475,11 +469,11 @@ tasks:
     deps:
       - task: internal:deps:node
     cmds:
-      - pnpm -F @mediago/docs run docs:dev
+      - pnpm -F @mediago/docs run dev
 
   internal:check:
     internal: true
-    vars: &check-profile-vars
+    vars:
       MEDIAGO_PROFILE: '{{default "test" .MEDIAGO_PROFILE}}'
     env: *profile-env
     dotenv: *profile-dotenv
@@ -487,9 +481,7 @@ tasks:
     deps:
       - task: internal:deps:node
     cmds:
-      - pnpm lint
-      - pnpm format:check
-      - pnpm type:check
+      - pnpm check:raw
 
   internal:core:build:
     internal: true
@@ -508,11 +500,6 @@ tasks:
       - pnpm core:build:production
 
   internal:build:electron:
-    internal: true
-    deps:
-      - task: internal:build:electron:workspace
-
-  internal:build:electron:workspace:
     internal: true
     vars: &production-profile-vars
       MEDIAGO_PROFILE: '{{default "production" .MEDIAGO_PROFILE}}'
@@ -536,7 +523,7 @@ tasks:
     internal: true
     vars:
       MEDIAGO_PROFILE: '{{default "production" .MEDIAGO_PROFILE}}'
-      APP_NAME:
+      PRODUCTION_METADATA:
         sh: node packages/tooling/src/task/task-production-metadata.ts APP_NAME
     env: *profile-env
     dotenv: *profile-dotenv
@@ -544,7 +531,7 @@ tasks:
       vars:
         - name: MEDIAGO_PROFILE
           enum: [development, test, production]
-        - name: APP_NAME
+        - name: PRODUCTION_METADATA
           enum: [present]
     cmds:
       - task: internal:build:electron
@@ -569,7 +556,7 @@ tasks:
     deps:
       - task: internal:deps:node
     cmds:
-      - pnpm -F @mediago/docs run docs:build
+      - pnpm -F @mediago/docs run build
 
   internal:build:docker:
     internal: true
@@ -601,10 +588,7 @@ tasks:
 
   internal:pack:electron:
     internal: true
-    vars: &production-runtime-vars
-      MEDIAGO_PROFILE: '{{default "production" .MEDIAGO_PROFILE}}'
-      MEDIAGO_PLATFORM_KEY:
-        sh: node packages/tooling/src/runtime-deps/print-platform-key.ts
+    vars: *production-profile-vars
     env: &production-runtime-env
       MEDIAGO_PROFILE: "{{.MEDIAGO_PROFILE}}"
       MEDIAGO_DEPS_ROOT: "{{.MEDIAGO_DEPS_ROOT}}"
@@ -627,30 +611,22 @@ tasks:
     internal: true
     vars: &production-package-metadata-vars
       MEDIAGO_PROFILE: '{{default "production" .MEDIAGO_PROFILE}}'
-      APP_NAME:
-        sh: node packages/tooling/src/task/task-production-metadata.ts APP_NAME
-      APP_ID:
-        sh: node packages/tooling/src/task/task-production-metadata.ts APP_ID
-      APP_COPYRIGHT:
-        sh: node packages/tooling/src/task/task-production-metadata.ts APP_COPYRIGHT
+      PRODUCTION_METADATA:
+        sh: node packages/tooling/src/task/task-production-metadata.ts APP_NAME APP_ID APP_COPYRIGHT
     env: *profile-env
     dotenv: *profile-dotenv
     requires: &production-package-metadata-requires
       vars:
         - name: MEDIAGO_PROFILE
           enum: [development, test, production]
-        - name: APP_NAME
-          enum: [present]
-        - name: APP_ID
-          enum: [present]
-        - name: APP_COPYRIGHT
+        - name: PRODUCTION_METADATA
           enum: [present]
     cmds:
       - task: internal:pack:electron
 
   internal:release:electron:
     internal: true
-    vars: *production-runtime-vars
+    vars: *production-profile-vars
     env: *production-runtime-env
     dotenv: *profile-dotenv
     requires: *profile-requires
@@ -715,7 +691,7 @@ tasks:
 
   internal:ci:desktop:release:
     internal: true
-    vars: *production-runtime-vars
+    vars: *production-profile-vars
     env: *production-runtime-env
     dotenv: *profile-dotenv
     requires: *profile-requires
@@ -816,25 +792,3 @@ tasks:
     internal: true
     cmds:
       - node packages/tooling/src/github/release-workflow.ts tag-docker-release
-
-  ci:release:prepare-recovery:
-    desc: Validate the original beta release and reusable artifacts
-    cmds:
-      - task: internal:require-task-version
-      - task: internal:ci:release:prepare-recovery
-
-  ci:release:apply-recovery-tooling:
-    desc: Apply reviewed packaging tools to the original product commit
-    cmds:
-      - task: internal:require-task-version
-      - task: internal:ci:release:apply-recovery-tooling
-
-  internal:ci:release:prepare-recovery:
-    internal: true
-    cmds:
-      - node packages/tooling/src/github/release-recovery.ts prepare
-
-  internal:ci:release:apply-recovery-tooling:
-    internal: true
-    cmds:
-      - node packages/tooling/src/github/release-recovery.ts apply-tooling

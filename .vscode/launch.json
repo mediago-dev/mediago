@@ -4,9 +4,9 @@
     {
       "type": "node",
       "request": "launch",
-      "name": "Launch dev",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run-script", "dev"],
+      "name": "Launch dev (One CLI)",
+      "runtimeExecutable": "one",
+      "runtimeArgs": ["dev"],
       "skipFiles": ["<node_internals>/**"]
     },
     {

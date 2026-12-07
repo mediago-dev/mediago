@@ -2,6 +2,7 @@ import { DownloadType } from "@mediago/common";
 import { ChevronDown } from "lucide-react";
 import {
   type ClipboardEvent,
+  type DragEvent,
   type MouseEvent,
   type ReactNode,
   useRef,
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { isWeb } from "@/environment";
+import { usePlatform } from "@/hooks/use-platform";
 import { downloadFormSelector, useConfigStore } from "@/store/config";
 import {
   SMART_DOWNLOAD_TYPE,
@@ -102,6 +104,7 @@ export function DownloadFormFields({
   videoFolders,
 }: DownloadFormFieldsProps) {
   const { t } = useTranslation();
+  const { app } = usePlatform();
   const pasteRequest = useRef(0);
   const { setLastDownloadTypes, setLastIsBatch } = useConfigStore(
     useShallow(downloadFormSelector),
@@ -218,7 +221,7 @@ export function DownloadFormFields({
         <Controller
           control={form.control}
           name="type"
-          rules={{ required: t("pleaseEnterVideoName") }}
+          rules={{ required: t("pleaseSelectVideoType") }}
           render={({ field }) => (
             <Select
               items={DOWNLOAD_TYPE_OPTIONS.map((option) => ({
@@ -312,12 +315,29 @@ export function DownloadFormFields({
                   : t("pleaseEnterCorrectVideoLink");
               },
             })}
-            onDrop={(event) => {
-              const file = event.dataTransfer.files[0] as
-                | (File & { path?: string })
-                | undefined;
-              if (!file?.path) return;
-              form.setValue("url", `file://${file.path}`, {
+            onDragOver={(event: DragEvent<HTMLInputElement>) => {
+              if (!isWeb) event.preventDefault();
+            }}
+            onDrop={async (event: DragEvent<HTMLInputElement>) => {
+              if (isWeb) return;
+              const file = event.dataTransfer.files[0];
+              if (!file) return;
+              event.preventDefault();
+              const filePath = await app.getPathForFile(file).catch(() => "");
+              if (!filePath) return;
+              const normalized = filePath.replace(/\\/g, "/");
+              const encoded = normalized
+                .split("/")
+                .map((segment, index) =>
+                  index === 0 && /^[a-zA-Z]:$/.test(segment)
+                    ? segment
+                    : encodeURIComponent(segment),
+                )
+                .join("/");
+              const fileUrl = encoded.startsWith("/")
+                ? `file://${encoded}`
+                : `file:///${encoded}`;
+              form.setValue("url", fileUrl, {
                 shouldDirty: true,
                 shouldValidate: true,
               });

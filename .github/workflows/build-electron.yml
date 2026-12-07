@@ -94,7 +94,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
 
       - name: Validate inputs
         env:
@@ -161,7 +161,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
           cache: "pnpm"
 
       - name: Apply build version
@@ -169,11 +169,6 @@ jobs:
           BUILD_VERSION: ${{ inputs.version }}
           RUN_MODE: ${{ inputs.run_mode }}
         run: task ci:desktop:apply-version
-
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -244,7 +239,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.14.0"
+          node-version: "24.14.1"
           cache: "pnpm"
 
       - name: Apply private build version
@@ -252,11 +247,6 @@ jobs:
           BUILD_VERSION: ${{ inputs.version }}
           RUN_MODE: test
         run: task ci:desktop:apply-version
-
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
 
       - name: Setup Go
         uses: actions/setup-go@v7

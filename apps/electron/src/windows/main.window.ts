@@ -1,4 +1,3 @@
-import { provide } from "@inversifyjs/binding-decorators";
 import {
   DOWNLOAD_EVENT_NAME,
   type DownloadFailedEvent,
@@ -9,34 +8,26 @@ import {
   type DownloadTask,
 } from "@mediago/common";
 import { i18n } from "../core/i18n";
-import { DownloaderServer } from "../services/downloader.server";
+import type { DownloaderServer } from "../services/downloader.server";
 import { app, autoUpdater, type Event, nativeTheme } from "electron";
 import isDev from "electron-is-dev";
-import { inject, injectable } from "inversify";
-import _ from "lodash";
 import Window from "../core/window";
 import { preloadUrl } from "../utils";
 import { defaultScheme } from "../constants";
-import GoConfigCache from "../services/go-config-cache";
-import ElectronLogger from "../vendor/ElectronLogger";
-import ElectronStore from "../vendor/ElectronStore";
+import type GoConfigCache from "../services/go-config-cache";
+import type ElectronLogger from "../vendor/ElectronLogger";
+import type ElectronStore from "../vendor/ElectronStore";
 import { showNativeNotification } from "../utils/native-notification";
 import { resolveDownloadNotificationName } from "../utils/download-notification-name";
 
-@injectable()
-@provide()
 export default class MainWindow extends Window {
   url = isDev ? "http://localhost:8500/" : `${defaultScheme}://index.html/`;
   private isQuitting = false;
 
   constructor(
-    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
-    @inject(ElectronStore)
     private readonly store: ElectronStore,
-    @inject(GoConfigCache)
     private readonly configCache: GoConfigCache,
-    @inject(DownloaderServer)
     private readonly downloaderServer: DownloaderServer,
   ) {
     super({
@@ -111,8 +102,8 @@ export default class MainWindow extends Window {
   handleResize = () => {
     if (!this.window) return;
 
-    const bounds = this.window.getBounds();
-    this.store.set("mainBounds", _.omit(bounds, ["x", "y"]));
+    const { width, height } = this.window.getBounds();
+    this.store.set("mainBounds", { width, height });
   };
 
   // DB status updates are now handled by Go queue callbacks
@@ -167,6 +158,10 @@ export default class MainWindow extends Window {
 
   onDownloadStart = async (id: number) => {
     this.logger.info(`taskId: ${id} start`);
+    this.send(DOWNLOAD_EVENT_NAME, {
+      type: "start",
+      data: { id },
+    });
   };
 
   onDownloadStop = async (id: number) => {

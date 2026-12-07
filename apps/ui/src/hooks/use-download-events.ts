@@ -32,9 +32,13 @@ export interface DownloadEventCollaborators {
   notify: (message: string) => void;
   revalidateTasks: () => unknown;
   updateProgress: (progress: DownloadProgress[]) => unknown;
+  clearTaskProgress?: (id: number) => void;
   protocolWarning: (message: string) => void;
 }
 
+const isStartEvent = (
+  event: DownloadEvent,
+): event is DownloadEvent<{ id: number }> => event.type === "start";
 const isSuccessEvent = (event: DownloadEvent): event is DownloadSuccessEvent =>
   event.type === "success";
 const isFailedEvent = (event: DownloadEvent): event is DownloadFailedEvent =>
@@ -46,6 +50,12 @@ const isCreatedEvent = (event: DownloadEvent): event is DownloadCreatedEvent =>
 const isProgressEvent = (
   event: DownloadEvent,
 ): event is DownloadEvent<DownloadProgress[]> => event.type === "progress";
+
+function extractTaskId(data: unknown): number | undefined {
+  if (!data || typeof data !== "object" || !("id" in data)) return undefined;
+  const id = Number((data as { id: unknown }).id);
+  return Number.isFinite(id) ? id : undefined;
+}
 
 function runDownloadEventSideEffect(
   effect: () => unknown,
@@ -65,6 +75,8 @@ function handleDownloadEvent(
   collaborators: DownloadEventCollaborators,
 ) {
   if (isFailedEvent(event)) {
+    const taskId = extractTaskId(event.data);
+    if (taskId !== undefined) collaborators.clearTaskProgress?.(taskId);
     handleDownloadFailure(event, {
       translate: collaborators.translate,
       notify: collaborators.notify,
@@ -74,7 +86,16 @@ function handleDownloadEvent(
     return;
   }
 
-  if (isSuccessEvent(event) || isStoppedEvent(event) || isCreatedEvent(event)) {
+  if (
+    isStartEvent(event) ||
+    isSuccessEvent(event) ||
+    isStoppedEvent(event) ||
+    isCreatedEvent(event)
+  ) {
+    if (!isCreatedEvent(event)) {
+      const taskId = extractTaskId(event.data);
+      if (taskId !== undefined) collaborators.clearTaskProgress?.(taskId);
+    }
     runDownloadEventSideEffect(
       collaborators.revalidateTasks,
       collaborators.protocolWarning,
@@ -139,6 +160,7 @@ export function useDownloadEvents() {
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
   const setEvents = useDownloadStore((state) => state.setEvents);
+  const removeEvent = useDownloadStore((state) => state.removeEvent);
   const revalidateTasks = useCallback(
     () => mutate(isDownloadTasksCacheKey),
     [mutate],
@@ -170,8 +192,9 @@ export function useDownloadEvents() {
         notify: (message) => toast.add({ title: message, type: "error" }),
         revalidateTasks,
         updateProgress,
+        clearTaskProgress: removeEvent,
         protocolWarning: logDownloadEventWarning,
       }),
-    [revalidateTasks, t, updateProgress],
+    [removeEvent, revalidateTasks, t, updateProgress],
   );
 }

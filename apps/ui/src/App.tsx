@@ -20,8 +20,9 @@ const App: FC = () => {
   return (
     <>
       <div className="size-full overflow-hidden">
-        <AuthGuard />
-        <AppRoutes />
+        <AuthGuard>
+          <AppRoutes />
+        </AuthGuard>
       </div>
       <AnalyticsConsentNotice />
     </>

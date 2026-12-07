@@ -38,7 +38,7 @@ export interface SniffFilter {
  */
 export const SNIFF_FILTERS: SniffFilter[] = [
   {
-    matches: [/\.m3u8/],
+    matches: [/\.m3u8/i],
     type: DownloadType.m3u8,
   },
   {
@@ -101,9 +101,7 @@ export const SNIFF_FILTERS: SniffFilter[] = [
     },
   },
   {
-    matches: [
-      /\.(mp4|flv|mov|avi|mkv|wmv|m4a|ogg|m4b|m4p|m4r|m4b|m4p|m4r)(?![a-zA-Z])/,
-    ],
+    matches: [/\.(mp4|flv|mov|avi|mkv|wmv|m4a|ogg|m4b|m4p|m4r)(?![a-zA-Z])/i],
     type: DownloadType.direct,
   },
 ];

@@ -1,23 +1,16 @@
-import { provide } from "@inversifyjs/binding-decorators";
 import isDev from "electron-is-dev";
-import { inject, injectable } from "inversify";
-import _ from "lodash";
 import Window from "../core/window";
-import GoConfigCache from "../services/go-config-cache";
+import type GoConfigCache from "../services/go-config-cache";
 import { defaultScheme, preloadUrl } from "../utils";
-import ElectronStore from "../vendor/ElectronStore";
+import type ElectronStore from "../vendor/ElectronStore";
 
-@injectable()
-@provide()
 export default class BrowserWindow extends Window {
   url = isDev
     ? "http://localhost:8500/browser"
     : `${defaultScheme}://index.html/browser`;
 
   constructor(
-    @inject(ElectronStore)
     private readonly store: ElectronStore,
-    @inject(GoConfigCache)
     private readonly configCache: GoConfigCache,
   ) {
     super({
@@ -40,43 +33,42 @@ export default class BrowserWindow extends Window {
     if (!this.window) return;
 
     if (newValue === false && !this.window.isDestroyed()) {
-      this.window.close();
+      const win = this.window;
+      this.window = null;
+      win.close();
     }
   };
 
   handleResize = () => {
     if (!this.window) return;
 
-    const bounds = this.window.getBounds();
-    this.store.set("browserBounds", _.omit(bounds, ["x", "y"]));
+    const { width, height } = this.window.getBounds();
+    this.store.set("browserBounds", { width, height });
   };
 
   showWindow = () => {
-    if (!this.window) {
+    if (!this.window || this.window.isDestroyed()) {
       this.window = this.create();
       this.window.on("resized", this.handleResize);
+      const browserBounds = this.store.get("browserBounds");
+      if (browserBounds) {
+        this.window.setBounds(browserBounds);
+      }
+      return;
     }
 
-    this.window.show();
-    if (isDev && process.env.OPEN_DEVTOOLS === "true") {
-      this.window.webContents.openDevTools();
-    }
-
-    const browserBounds = this.store.get("browserBounds");
-    if (browserBounds) {
-      this.window.setBounds(browserBounds);
-    }
+    if (this.window.isMinimized()) this.window.restore();
+    if (!this.window.isVisible()) this.window.show();
+    this.window.focus();
   };
 
   hideWindow = () => {
     if (!this.window) return;
 
-    this.window.close();
+    const win = this.window;
+    this.window = null;
+    if (!win.isDestroyed()) {
+      win.close();
+    }
   };
-
-  send(channel: string, ...args: unknown[]) {
-    if (!this.window) return;
-
-    this.window.webContents.send(channel, ...args);
-  }
 }

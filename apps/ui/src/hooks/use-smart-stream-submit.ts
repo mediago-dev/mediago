@@ -1,10 +1,11 @@
-import type {
-  CreateDiscoveryParams,
-  DiscoveryJob,
-  DiscoverySource,
-  SourceInspection,
-} from "@mediago/core-sdk";
-import { DownloadType, type DownloadTask } from "@mediago/common";
+import {
+  type CreateDiscoveryParams,
+  type DiscoveryJob,
+  type DiscoverySource,
+  DownloadType,
+  type DownloadTask,
+  type SourceInspection,
+} from "@mediago/common";
 import { useEffect, useRef, useState } from "react";
 import { createDownloadTasks, getDownloadTasks } from "@/api/download-task";
 import {
@@ -275,9 +276,13 @@ export function useSmartStreamSubmit() {
     options: { allowBrowserDiscovery?: boolean } = {},
   ): Promise<SmartStreamDiscoveryResult> => {
     controllerRef.current?.abort();
+    const previousDiscoveryId = discoveryIdRef.current;
+    discoveryIdRef.current = undefined;
+    if (previousDiscoveryId) {
+      void cancelSourceDiscovery(previousDiscoveryId).catch(() => undefined);
+    }
     const controller = new AbortController();
     controllerRef.current = controller;
-    discoveryIdRef.current = undefined;
     contextRef.current = { intent, values };
     let machine = transitionSmartStreamSubmit(createSmartStreamSubmitState(), {
       type: "submit",

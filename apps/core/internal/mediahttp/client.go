@@ -81,9 +81,14 @@ type closingBody struct {
 
 func (b *closingBody) Close() error { err := b.ReadCloser.Close(); b.close(); return err }
 
+var (
+	cgnatPrefix     = netip.MustParsePrefix("100.64.0.0/10")
+	thisNetPrefix   = netip.MustParsePrefix("0.0.0.0/8")
+)
+
 func addressScope(ip netip.Addr) (int, error) {
 	ip = ip.Unmap()
-	if !ip.IsValid() || ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip == netip.MustParseAddr("255.255.255.255") || ip == netip.MustParseAddr("100.100.100.200") || ip == netip.MustParseAddr("fd00:ec2::254") || ip == netip.MustParseAddr("fd20:ce::254") {
+	if !ip.IsValid() || ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || cgnatPrefix.Contains(ip) || thisNetPrefix.Contains(ip) || ip == netip.MustParseAddr("255.255.255.255") || ip == netip.MustParseAddr("100.100.100.200") || ip == netip.MustParseAddr("fd00:ec2::254") || ip == netip.MustParseAddr("fd20:ce::254") {
 		return 0, ErrTarget
 	}
 	if ip.IsLoopback() {

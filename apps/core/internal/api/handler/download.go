@@ -39,9 +39,12 @@ func (h *DownloadHandler) Create(c *gin.Context) {
 	for _, t := range req.Tasks {
 		storedHeaders := t.Headers
 		var ephemeralHeaders []string
-		if req.StartDownload && t.Headers != nil {
-			ephemeralHeaders = service.ParseStoredHeaders(*t.Headers)
-			storedHeaders = service.PersistentDiscoveryHeaders(ephemeralHeaders)
+		if t.Headers != nil {
+			parsed := service.ParseStoredHeaders(*t.Headers)
+			storedHeaders = service.PersistentDiscoveryHeaders(parsed)
+			if req.StartDownload {
+				ephemeralHeaders = parsed
+			}
 		}
 		inputs = append(inputs, &service.AddDownloadTaskInput{
 			ProxyMode:      t.ProxyMode,
@@ -59,6 +62,10 @@ func (h *DownloadHandler) Create(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, core.ErrInvalidDownloadProxy) {
 			writeErrorResponse(c, http.StatusBadRequest, "invalid_download_proxy", err.Error())
+			return
+		}
+		if errors.Is(err, core.ErrInvalidDownloadFolder) || errors.Is(err, core.ErrInvalidDownloadURL) {
+			writeInvalidRequest(c)
 			return
 		}
 		if errors.Is(err, service.ErrDownloadURLAlreadyExists) {
@@ -179,6 +186,10 @@ func (h *DownloadHandler) Edit(c *gin.Context) {
 			writeErrorResponse(c, http.StatusBadRequest, "invalid_download_proxy", err.Error())
 			return
 		}
+		if errors.Is(err, core.ErrInvalidDownloadFolder) || errors.Is(err, core.ErrInvalidDownloadURL) {
+			writeInvalidRequest(c)
+			return
+		}
 		if errors.Is(err, repo.ErrVideoNotFound) {
 			writeDownloadNotFound(c, id)
 			return
@@ -224,14 +235,8 @@ func (h *DownloadHandler) Start(c *gin.Context) {
 		return
 	}
 
-	// Sync the client-provided localPath into the runtime configuration
-	if req.LocalPath != "" {
-		if err := h.conf.Set("local", req.LocalPath); err != nil {
-			logger.Warn("Failed to sync localPath to config", zap.Error(err))
-		}
-	}
-
-	if err := h.svc.StartDownload(id, req.LocalPath, req.DeleteSegments); err != nil {
+	localPath, _ := h.conf.Get("local").(string)
+	if err := h.svc.StartDownload(id, localPath, req.DeleteSegments); err != nil {
 		if errors.Is(err, repo.ErrVideoNotFound) {
 			writeDownloadNotFound(c, id)
 			return
@@ -303,10 +308,17 @@ func (h *DownloadHandler) Export(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.SuccessResponse{Success: true, Code: http.StatusOK, Message: i18n.T(c, i18n.MsgOK), Data: text})
 }
 
-// UpdateStatus bulk-updates task statuses.
+// UpdateStatus bulk-updates task statuses. Clients may only set safe non-terminal
+// statuses (never forge "success" to bypass file verification).
 func (h *DownloadHandler) UpdateStatus(c *gin.Context) {
 	var req dto.UpdateStatusReq
 	if err := c.ShouldBindJSON(&req); err != nil {
+		writeInvalidRequest(c)
+		return
+	}
+	switch req.Status {
+	case "ready", "pending", "stopped", "failed":
+	default:
 		writeInvalidRequest(c)
 		return
 	}

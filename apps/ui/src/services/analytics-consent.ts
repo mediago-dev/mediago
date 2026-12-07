@@ -18,17 +18,13 @@ export interface AnalyticsConsentDependencies {
 }
 
 export function normalizeAnalyticsConsent(input: unknown): AnalyticsConsent {
-  const value =
-    input && typeof input === "object" && "code" in input
-      ? (input as { data?: unknown }).data
-      : input;
   if (
-    value &&
-    typeof value === "object" &&
-    "enabled" in value &&
-    "decided" in value
+    input &&
+    typeof input === "object" &&
+    "enabled" in input &&
+    "decided" in input
   ) {
-    const consent = value as AnalyticsConsent;
+    const consent = input as AnalyticsConsent;
     if (consent.decided === true && typeof consent.enabled === "boolean") {
       return { enabled: consent.enabled, decided: true };
     }
@@ -131,8 +127,8 @@ export const analyticsConsent = createAnalyticsConsent({
         }
       });
     } else {
-      platformApi.on(IpcEvent.app.analyticsConsentChanged, (...args) =>
-        listener(args[args.length - 1]),
+      platformApi.on(IpcEvent.app.analyticsConsentChanged, (consent) =>
+        listener(consent),
       );
     }
   },

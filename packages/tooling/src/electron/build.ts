@@ -86,7 +86,7 @@ function getReleaseConfig(): Configuration {
       },
     ],
     artifactName: "mediago-setup-${platform}-${arch}-${buildVersion}.${ext}",
-    npmRebuild: true,
+    npmRebuild: false,
     directories: {
       output: "./release",
     },
@@ -109,21 +109,16 @@ function getReleaseConfig(): Configuration {
         from: "./build/renderer",
         to: "./renderer",
       },
-      {
-        from: "./build/preload",
-        to: "./preload",
-      },
       "./package.json",
       "!**/node_modules/**",
-      "**/node_modules/@mediago/electron-preload/**",
-      "**/node_modules/@mediago/browser-extension/**",
+      "**/node_modules/@mediago/electron-preload/package.json",
+      "**/node_modules/@mediago/electron-preload/build/**",
+      "**/node_modules/@mediago/browser-extension/package.json",
+      "**/node_modules/@mediago/browser-extension/build/**",
+      // Resolved at runtime by bundled `@ghostery/adblocker-electron`.
       "**/node_modules/@ghostery/adblocker-electron-preload/**",
     ],
     extraResources: [
-      {
-        from: "./app/build/plugin",
-        to: "plugin",
-      },
       {
         from: "./app/build/bin",
         to: "bin",
@@ -244,18 +239,6 @@ const electronTask = [
     dest: "app/build/renderer",
   },
   {
-    src: "packages/electron-preload/build",
-    dest: "app/build/preload",
-  },
-  {
-    src: "packages/browser-extension/build",
-    dest: "app/build/plugin",
-  },
-  {
-    // MediaGo browser extension dist — produced upstream by
-    // `turbo run build -F @mediago/extension` (wired into
-    // `pnpm build:electron` at the repo root). Gets zipped into the
-    // installer via the `extraResources` entry above.
     src: "packages/mediago-extension/dist",
     dest: "app/build/extension",
   },
@@ -310,7 +293,22 @@ if (!dependencyDirectory?.isDirectory()) {
     `Runtime dependency directory is missing or invalid: ${localDepsDir}. Run task deps:runtime before packaging.`,
   );
 }
-await fs.cp(localDepsDir, depsDir, { recursive: true, force: true });
+const goMod = await fs.readFile(
+  path.resolve(projectRoot, "apps/core/go.mod"),
+  "utf-8",
+);
+const goVersionMatch = /^go\s+(\d+\.\d+(?:\.\d+)?)/m.exec(goMod);
+if (!goVersionMatch) {
+  throw new Error("Unable to parse Go version from apps/core/go.mod");
+}
+const goToolchain = `go${goVersionMatch[1]}`;
+
+await fs.cp(localDepsDir, depsDir, {
+  recursive: true,
+  force: true,
+  // Skip pre-downloaded mediago engine binary because it is rebuilt below.
+  filter: (source) => path.basename(source) !== `mediago${ext}`,
+});
 await fs.copyFile(
   path.resolve(projectRoot, "packages/tooling/manifests/runtime-deps.json"),
   path.join(depsDir, "runtime-deps.json"),
@@ -331,7 +329,7 @@ execFileSync(
   ],
   {
     stdio: "inherit",
-    env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: "go1.27.4" },
+    env: { ...process.env, GOWORK: "off", GOTOOLCHAIN: goToolchain },
   },
 );
 

@@ -2,10 +2,11 @@ import type {
   CreateDiscoveryDownloadsParams,
   CreateDiscoveryParams,
   DiscoveryJob,
+  DownloadTask,
   InspectSourcesResponse,
   SourceInspection,
-} from "@mediago/core-sdk";
-import type { DownloadTask, Video } from "@mediago/common";
+  Video,
+} from "@mediago/common";
 import { http } from "@/utils";
 
 export async function inspectSource(

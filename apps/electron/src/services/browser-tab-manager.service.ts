@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { ElectronBlocker } from "@ghostery/adblocker-electron";
-import { provide } from "@inversifyjs/binding-decorators";
-import type {
-  BridgeDiscoveryCompleteParams,
-  BridgeDiscoveryRequest,
-} from "@mediago/core-sdk";
 import {
+  type BridgeDiscoveryCompleteParams,
+  type BridgeDiscoveryRequest,
   type BrowserNavigationFailurePayload,
   type BrowserNavigationPayload,
   type BrowserSourceDetectedPayload,
@@ -26,41 +22,39 @@ import {
   type RenderProcessGoneDetails,
   session,
   shell,
+  type WebContents,
   WebContentsView,
 } from "electron";
 import isDev from "electron-is-dev";
-import { inject, injectable } from "inversify";
 import {
+  browserViewPreloadUrl,
   mobileUA,
   PERSIST_WEBVIEW,
   PRIVACY_WEBVIEW,
   pluginUrl,
 } from "../utils";
-import ElectronLogger from "../vendor/ElectronLogger";
-import BrowserWindow from "../windows/browser.window";
-import MainWindow from "../windows/main.window";
+import type ElectronLogger from "../vendor/ElectronLogger";
+import type BrowserWindow from "../windows/browser.window";
+import type MainWindow from "../windows/main.window";
 import { AdBlockerLoader } from "./ad-blocker-loader";
 import {
   type AdBlockerCacheValue,
   createAdBlockerCache,
   getAdBlockerCachePath,
 } from "./ad-blocker-cache";
-import {
-  type DiscoveryBrowserExecutor,
+import type {
+  DiscoveryBrowserExecutor,
   DiscoveryExecutorService,
 } from "./discovery-executor.service";
-import GoConfigCache from "./go-config-cache";
+import type GoConfigCache from "./go-config-cache";
 import {
   AgentCollectionError,
   type SniffingSourceEvent,
-  SniffingHelper,
+  type SniffingHelper,
   type SourceParams,
 } from "./sniffing-helper.service";
 import { enableSessionProxy } from "./webview-proxy";
 import { getBrowserRefreshShortcut } from "./browser-refresh-shortcut";
-
-const require = createRequire(import.meta.url);
-const preload = require.resolve("@mediago/electron-preload");
 
 interface TabRuntime {
   attachedWindow: Electron.BrowserWindow | null;
@@ -165,8 +159,6 @@ export interface CreateTabOptions {
   url?: string;
 }
 
-@injectable()
-@provide()
 export default class BrowserTabManagerService implements DiscoveryBrowserExecutor {
   private readonly tabs: BrowserTabSnapshot[] = [];
   private readonly runtimes = new Map<string, TabRuntime>();
@@ -175,27 +167,22 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
   private activeTabId = "";
   private sourcePanelCollapsed = false;
   private defaultPartition = PERSIST_WEBVIEW;
+  private initialized = false;
+  private cachedPluginSource: string | null = null;
   private blocker?: ElectronBlocker;
   private blockerExpiresAt = Number.POSITIVE_INFINITY;
   private readonly blockerLoader: AdBlockerLoader<ElectronBlocker>;
-  private readonly blockingSessions = new Set<Electron.Session>();
-  private blockingRequested: boolean;
+  private readonly blockingSessions = new Map<Electron.Session, string>();
+  private blockingRequested = false;
 
   constructor(
-    @inject(MainWindow)
     private readonly mainWindow: MainWindow,
-    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
-    @inject(BrowserWindow)
     private readonly browserWindow: BrowserWindow,
-    @inject(GoConfigCache)
     private readonly configCache: GoConfigCache,
-    @inject(SniffingHelper)
     private readonly sniffingHelper: SniffingHelper,
-    @inject(DiscoveryExecutorService)
     private readonly discoveryExecutor: DiscoveryExecutorService,
   ) {
-    this.blockingRequested = Boolean(this.configCache.get("blockAds"));
     const blockerCache = createAdBlockerCache(
       getAdBlockerCachePath(app.getPath("userData")),
       () => this.logger.error("[AdBlocker] list load failed"),
@@ -212,14 +199,38 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
       () => this.logger.error("[AdBlocker] list load failed"),
     );
 
+    this.sniffingHelper.on("source", this.onSource);
+    this.discoveryExecutor.setBrowser(this);
+  }
+
+  init(): void {
+    if (this.initialized) return;
+    this.initialized = true;
+    this.blockingRequested = Boolean(this.configCache.get("blockAds"));
     this.defaultPartition = this.configCache.get("privacy")
       ? PRIVACY_WEBVIEW
       : PERSIST_WEBVIEW;
-    this.sniffingHelper.on("source", this.onSource);
-    this.discoveryExecutor.setBrowser(this);
-    this.createTab();
+    if (this.tabs.length === 0) {
+      this.createTab();
+    }
     const { useProxy, proxy } = this.configCache.store;
-    this.setProxy(useProxy, proxy);
+    this.setProxy(Boolean(useProxy), proxy || "");
+    if (this.blockingRequested) {
+      this.setBlocking(true);
+    }
+  }
+
+  isUserWebContents(sender: WebContents): boolean {
+    return this.getTabIdByWebContents(sender) !== undefined;
+  }
+
+  getTabIdByWebContents(sender: WebContents): string | undefined {
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.kind === "user" && runtime.view.webContents === sender) {
+        return runtime.tabId;
+      }
+    }
+    return undefined;
   }
 
   getSnapshot(): BrowserTabsSnapshot {
@@ -498,7 +509,7 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
       this.disableBlocking();
       return;
     }
-    for (const partition of this.runtimePartitions(true)) {
+    for (const partition of this.runtimePartitions(true, true)) {
       this.startBlocking(partition);
     }
   }
@@ -626,6 +637,7 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
     this.tabBounds.clear();
     this.sniffingHelper.off("source", this.onSource);
     this.disableBlocking();
+    this.sniffingHelper.close();
   }
 
   private createHomeSnapshot(url = "", isMobile?: boolean): BrowserTabSnapshot {
@@ -741,7 +753,11 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
     viewOptions.webPreferences = {
       ...viewOptions.webPreferences,
       partition,
-      preload,
+      preload: kind === "user" ? browserViewPreloadUrl : undefined,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
     };
     const view = new WebContentsView(viewOptions);
     const desktopUserAgent = chromeCompatibleDesktopUserAgent(
@@ -777,7 +793,9 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
       runtime.isMobile ? mobileUA : runtime.desktopUserAgent,
     );
     this.applyProxyToPartition(partition);
-    if (this.blockingRequested) this.startBlocking(partition);
+    if (kind === "user" && this.blockingRequested) {
+      this.startBlocking(partition);
+    }
     if (isDev && process.env.OPEN_DEVTOOLS === "true" && kind === "user") {
       view.webContents.openDevTools();
     }
@@ -926,6 +944,13 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
     }
   }
 
+  private async getPluginSource(): Promise<string> {
+    if (this.cachedPluginSource === null) {
+      this.cachedPluginSource = await readFile(pluginUrl, "utf-8");
+    }
+    return this.cachedPluginSource;
+  }
+
   private async onDidNavigate(runtime: TabRuntime): Promise<void> {
     if (!this.isCurrentRuntime(runtime)) return;
     const pageInfo = this.pageInfo(runtime);
@@ -936,16 +961,16 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
         tabId: runtime.tabId,
         ...pageInfo,
       } satisfies BrowserNavigationPayload);
-    }
-    try {
-      const content = await readFile(pluginUrl, "utf-8");
-      if (this.isCurrentRuntime(runtime)) {
-        await runtime.view.webContents.executeJavaScript(
-          isolatePagePluginSource(content),
-        );
+      try {
+        const content = await this.getPluginSource();
+        if (this.isCurrentRuntime(runtime)) {
+          await runtime.view.webContents.executeJavaScript(
+            isolatePagePluginSource(content),
+          );
+        }
+      } catch (error) {
+        this.logger.error("[BrowserTab] page plugin injection failed", error);
       }
-    } catch (error) {
-      this.logger.error("[BrowserTab] page plugin injection failed", error);
     }
     if (this.isCurrentRuntime(runtime)) {
       this.sniffingHelper.checkPageInfo(runtime.tabId);
@@ -1186,6 +1211,12 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
     this.runtimes.delete(runtime.tabId);
     this.detachRuntime(runtime);
     this.sniffingHelper.unregister(runtime.tabId);
+    if (
+      runtime.kind === "agent" &&
+      runtime.partition !== this.defaultPartition
+    ) {
+      this.sniffingHelper.releasePartition(runtime.partition);
+    }
     return true;
   }
 
@@ -1214,15 +1245,25 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
   }
 
   private get currentWindow(): Electron.BrowserWindow | null {
-    if (this.browserWindow.window) return this.browserWindow.window;
-    return this.mainWindow.window;
+    if (this.browserWindow.window && !this.browserWindow.window.isDestroyed()) {
+      return this.browserWindow.window;
+    }
+    if (this.mainWindow.window && !this.mainWindow.window.isDestroyed()) {
+      return this.mainWindow.window;
+    }
+    return null;
   }
 
-  private runtimePartitions(includeDefault = false): Set<string> {
+  private runtimePartitions(
+    includeDefault = false,
+    userOnly = false,
+  ): Set<string> {
     const partitions = new Set<string>();
     if (includeDefault) partitions.add(this.defaultPartition);
-    for (const runtime of this.runtimes.values())
+    for (const runtime of this.runtimes.values()) {
+      if (userOnly && runtime.kind !== "user") continue;
       partitions.add(runtime.partition);
+    }
     return partitions;
   }
 
@@ -1250,18 +1291,29 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
     this.blocker = blocker;
     const targetSession = session.fromPartition(partition);
     if (this.blockingSessions.has(targetSession)) return;
-    if (!blocker.isBlockingEnabled(targetSession)) {
-      blocker.enableBlockingInSession(targetSession);
+    try {
+      if (!blocker.isBlockingEnabled(targetSession)) {
+        blocker.enableBlockingInSession(targetSession);
+      }
+      this.blockingSessions.set(targetSession, partition);
+    } finally {
+      // Preserve SniffingHelper's onHeadersReceived listener if adblocker
+      // registered a CSP listener on the same Electron session.
+      this.sniffingHelper.rebindSessionListeners(partition);
     }
-    this.blockingSessions.add(targetSession);
   }
 
   private disableBlocking(): void {
     if (!this.blocker) return;
-    for (const targetSession of this.blockingSessions) {
-      if (this.blocker.isBlockingEnabled(targetSession)) {
-        this.blocker.disableBlockingInSession(targetSession);
+    for (const [targetSession, partition] of this.blockingSessions) {
+      try {
+        if (this.blocker.isBlockingEnabled(targetSession)) {
+          this.blocker.disableBlockingInSession(targetSession);
+        }
+      } catch {
+        // Ignore teardown errors on closed sessions.
       }
+      this.sniffingHelper.rebindSessionListeners(partition);
     }
     this.blockingSessions.clear();
   }
@@ -1281,7 +1333,7 @@ export default class BrowserTabManagerService implements DiscoveryBrowserExecuto
         this.blockerExpiresAt = result.expiresAt;
         this.blockerLoader.replace(result.blocker);
         if (this.blockingRequested) {
-          for (const partition of this.runtimePartitions(true)) {
+          for (const partition of this.runtimePartitions(true, true)) {
             this.startBlocking(partition);
           }
         }

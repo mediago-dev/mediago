@@ -97,7 +97,29 @@ func (d *DownloaderSvc) Config() interface{} {
 	return d.cfg
 }
 
-// buildArgs builds command-line arguments from a Schema
+func (d *DownloaderSvc) isDesktop() bool {
+	if desktopConfig, ok := d.cfg.(interface{ IsDesktop() bool }); ok && desktopConfig != nil {
+		return desktopConfig.IsDesktop()
+	}
+	return false
+}
+
+func (d *DownloaderSvc) getLocalDir() string {
+	if localConfig, ok := d.cfg.(interface{ GetLocalDir() string }); ok && localConfig != nil {
+		return localConfig.GetLocalDir()
+	}
+	return "./downloads"
+}
+
+func (d *DownloaderSvc) getDeleteSegments() bool {
+	if segConfig, ok := d.cfg.(interface{ GetDeleteSegments() bool }); ok && segConfig != nil {
+		return segConfig.GetDeleteSegments()
+	}
+	return true
+}
+
+// buildArgs builds command-line arguments from a Schema in deterministic order,
+// placing the URL argument last (and after "--" where supported).
 func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath string) []string {
 	var out []string
 
@@ -108,20 +130,38 @@ func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath 
 		}
 	}
 
-	// iterate over the argument mappings in the Schema
-	for key, spec := range s.Args {
-		switch key {
-		case "url":
-			// URL argument: first append the argument name, then the URL value
-			if len(spec.ArgsName) > 0 {
-				out = append(out, spec.ArgsName...)
-			}
-			downloadURL := p.URL
-			if p.Type == TypeXiaohongshu {
-				downloadURL = normalizeXiaohongshuURLForYTDLP(downloadURL)
-			}
-			out = append(out, downloadURL)
+	orderedKeys := []string{
+		"__common__",
+		"localDir",
+		"name",
+		"headers",
+		"cookie",
+		"deleteSegments",
+		"proxy",
+		"ffmpegBinaryPath",
+	}
+	seenKeys := make(map[string]struct{}, len(orderedKeys)+1)
+	for _, k := range orderedKeys {
+		seenKeys[k] = struct{}{}
+	}
+	var extraKeys []string
+	for k := range s.Args {
+		if k == "url" {
+			continue
+		}
+		if _, ok := seenKeys[k]; !ok {
+			extraKeys = append(extraKeys, k)
+		}
+	}
+	sort.Strings(extraKeys)
+	orderedKeys = append(orderedKeys, extraKeys...)
 
+	for _, key := range orderedKeys {
+		spec, ok := s.Args[key]
+		if !ok {
+			continue
+		}
+		switch key {
 		case "localDir":
 			pushKV(spec.ArgsName, d.outputDirectory(p))
 
@@ -132,6 +172,9 @@ func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath 
 			// again defensively — cheap, and guards against any future
 			// code path that bypasses the service layer.
 			name := outputBaseName(p.Name)
+			if strings.HasPrefix(name, "-") {
+				name = "_" + name
+			}
 			if strings.Contains(spec.Postfix, "%(") {
 				// yt-dlp treats percent signs as output-template syntax. Escape
 				// literal title percentages before appending our extension field.
@@ -167,7 +210,7 @@ func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath 
 
 		case "deleteSegments":
 			// delete segments argument: explicitly pass true/false
-			if d.cfg.(interface{ GetDeleteSegments() bool }).GetDeleteSegments() {
+			if d.getDeleteSegments() {
 				pushKV(spec.ArgsName, "true")
 			} else {
 				pushKV(spec.ArgsName, "false")
@@ -217,6 +260,23 @@ func (d *DownloaderSvc) buildArgs(p DownloadParams, s schema.Schema, ffmpegPath 
 	}
 
 	return out
+}
+
+func appendURLArg(args []string, p DownloadParams, s schema.Schema) []string {
+	spec, ok := s.Args["url"]
+	if !ok {
+		return args
+	}
+	downloadURL := p.URL
+	if p.Type == TypeXiaohongshu {
+		downloadURL = normalizeXiaohongshuURLForYTDLP(downloadURL)
+	}
+	if len(spec.ArgsName) > 0 {
+		args = append(args, spec.ArgsName...)
+	} else if isYTDLPType(p.Type) || p.Type == TypeDirect {
+		args = append(args, "--")
+	}
+	return append(args, downloadURL)
 }
 
 func isYTDLPType(downloadType DownloadType) bool {
@@ -347,7 +407,7 @@ func urlOriginForLog(raw string) string {
 }
 
 func (d *DownloaderSvc) outputDirectory(p DownloadParams) string {
-	dir := d.cfg.(interface{ GetLocalDir() string }).GetLocalDir()
+	dir := d.getLocalDir()
 	if p.DownloadDir != "" {
 		dir = filepath.Clean(p.DownloadDir)
 	}
@@ -637,6 +697,9 @@ func guessExtFromURL(u string) string {
 
 // Download executes a download task
 func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callbacks) (DownloadResult, error) {
+	if err := ValidateDownloadURL(p.URL, p.Type, d.isDesktop()); err != nil {
+		return DownloadResult{}, err
+	}
 	if err := ValidateDownloadProxyType(p.ProxyMode, p.ProxyURL, p.Type); err != nil {
 		return DownloadResult{}, err
 	}
@@ -694,10 +757,9 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 		zap.String("id", string(p.ID)),
 		zap.String("binary", bin))
 
-	desktopConfig, hasDesktopConfig := d.cfg.(interface{ IsDesktop() bool })
 	outputRoot, err := openDownloadDirectory(
-		d.cfg.(interface{ GetLocalDir() string }).GetLocalDir(), p.DownloadDir, p.Folder,
-		hasDesktopConfig && desktopConfig.IsDesktop(),
+		d.getLocalDir(), p.DownloadDir, p.Folder,
+		d.isDesktop(),
 	)
 	if err != nil {
 		return DownloadResult{}, err
@@ -753,6 +815,7 @@ func (d *DownloaderSvc) Download(ctx context.Context, p DownloadParams, cb Callb
 		return DownloadResult{}, err
 	}
 	defer cleanupCookies()
+	args = appendURLArg(args, p, schema)
 	logger.Debug("Command arguments built",
 		zap.String("id", string(p.ID)),
 		zap.Int("arg_count", len(args)),

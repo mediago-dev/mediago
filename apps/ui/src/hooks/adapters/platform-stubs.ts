@@ -1,10 +1,5 @@
-import {
-  downloadModulePath,
-  type DownloadModuleStatus,
-  type PlatformApi,
-} from "@mediago/common";
-import { http } from "@/utils/http";
-import axios from "axios";
+import type { PlatformApi } from "@mediago/common";
+import { requestDownloadModulesViaHttp } from "@/api/download-modules";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const noop = async (..._args: unknown[]): Promise<any> => {};
@@ -107,31 +102,7 @@ export const webPlatformStubs: PlatformApi = {
     }),
   },
   downloadModules: {
-    async request(request) {
-      const path =
-        "/api" + downloadModulePath(request.action, request.moduleId);
-      let status: DownloadModuleStatus;
-      try {
-        status =
-          request.action === "status"
-            ? await http.get(path)
-            : await http.post(
-                path,
-                request.action === "install"
-                  ? { version: request.version }
-                  : {},
-              );
-      } catch (error) {
-        if (axios.isAxiosError(error) && error.response?.status === 404)
-          throw Object.assign(new Error("MODULES_UNSUPPORTED"), {
-            cause: error,
-          });
-        throw error;
-      }
-      if (!Array.isArray(status?.modules))
-        throw new Error("MODULES_UNSUPPORTED");
-      return status;
-    },
+    request: requestDownloadModulesViaHttp,
   },
   update: {
     getState: async () => ({
@@ -168,8 +139,7 @@ export const webPlatformStubs: PlatformApi = {
     openLogDirectory: async () => ({ opened: false }),
     getDiagnosticInfo: async () => "",
   },
-  on: () => {},
-  off: () => {},
+  on: () => () => {},
 };
 
 function emptyTabsSnapshot(activeTabId = "") {
