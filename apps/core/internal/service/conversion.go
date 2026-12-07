@@ -82,7 +82,7 @@ func (s *ConversionService) GetConversions(current, pageSize int) (*ConversionPa
 
 // AddConversion adds a conversion record after validating path, format, and quality.
 func (s *ConversionService) AddConversion(input *AddConversionInput) (*db.Conversion, error) {
-	validatedPath, validatedFormat, validatedQuality, err := ValidateConversionRequest(
+	validatedPath, validatedFormat, validatedQuality, err := ValidateConversionInput(
 		input.Path,
 		input.OutputFormat,
 		input.Quality,

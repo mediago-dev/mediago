@@ -32,32 +32,127 @@ var allowedConversionQualities = map[string]struct{}{
 	"": {}, "high": {}, "medium": {}, "low": {},
 }
 
-// ValidateConversionRequest validates outputFormat, quality, and inputPath.
-// When confinedRoot is non-empty (server/Docker mode), inputPath must resolve inside confinedRoot.
-func ValidateConversionRequest(inputPath, outputFormat, quality, confinedRoot string) (string, string, string, error) {
+func validateConversionOptions(outputFormat, quality string) (string, string, error) {
 	format := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(outputFormat), "."))
 	if _, ok := allowedConversionFormats[format]; !ok {
-		return "", "", "", fmt.Errorf("%w: %q", ErrInvalidConversionFormat, outputFormat)
+		return "", "", fmt.Errorf("%w: %q", ErrInvalidConversionFormat, outputFormat)
 	}
 	q := strings.ToLower(strings.TrimSpace(quality))
 	if _, ok := allowedConversionQualities[q]; !ok {
-		return "", "", "", fmt.Errorf("%w: %q", ErrInvalidConversionQuality, quality)
+		return "", "", fmt.Errorf("%w: %q", ErrInvalidConversionQuality, quality)
 	}
 	if q == "" {
 		q = "medium"
 	}
+	return format, q, nil
+}
 
+func sanitizeConversionInputPath(inputPath string) (string, error) {
 	cleaned := strings.TrimSpace(inputPath)
-	if cleaned == "" || strings.HasPrefix(cleaned, "-") || strings.ContainsRune(cleaned, '\x00') {
-		return "", "", "", ErrInvalidConversionInput
+	if cleaned == "" || strings.HasPrefix(cleaned, "-") || strings.ContainsAny(cleaned, "\r\n\x00") {
+		return "", ErrInvalidConversionInput
 	}
 	// Reject FFmpeg protocol schemes (http://, concat:, subfile:, crypto:, etc.)
 	lower := strings.ToLower(cleaned)
 	if strings.Contains(lower, "://") {
-		return "", "", "", ErrInvalidConversionInput
+		return "", ErrInvalidConversionInput
 	}
 	if colon := strings.IndexByte(cleaned, ':'); colon > 1 {
+		return "", ErrInvalidConversionInput
+	}
+	return cleaned, nil
+}
+
+// resolveConfinedConversionInput confines candidate inside confinedRoot using
+// os.OpenRoot before inspecting the filesystem, preventing traversal and
+// symlink escapes outside the configured download directory.
+func resolveConfinedConversionInput(cleaned, confinedRoot string) (string, error) {
+	absRoot, err := filepath.Abs(confinedRoot)
+	if err != nil {
+		return "", ErrInvalidConversionInput
+	}
+	cleanAbsRoot := filepath.Clean(absRoot)
+	resolvedRoot, err := filepath.EvalSymlinks(cleanAbsRoot)
+	if err != nil {
+		resolvedRoot = cleanAbsRoot
+	}
+
+	var rel string
+	if filepath.IsAbs(cleaned) {
+		cleanInput := filepath.Clean(cleaned)
+		if r, relErr := filepath.Rel(resolvedRoot, cleanInput); relErr == nil && filepath.IsLocal(r) {
+			rel = r
+		} else if r, relErr := filepath.Rel(cleanAbsRoot, cleanInput); relErr == nil && filepath.IsLocal(r) {
+			rel = r
+		} else {
+			return "", ErrInvalidConversionInput
+		}
+	} else {
+		rel = filepath.Clean(cleaned)
+		if !filepath.IsLocal(rel) {
+			return "", ErrInvalidConversionInput
+		}
+	}
+
+	root, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return "", ErrInvalidConversionInput
+	}
+	defer root.Close()
+
+	info, err := root.Stat(rel)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", ErrInvalidConversionInput
+	}
+	return filepath.Join(resolvedRoot, rel), nil
+}
+
+// ValidateConversionInput validates HTTP creation inputs without touching
+// unconfined desktop paths before execution. In server/Docker mode
+// (confinedRoot != ""), the input is strictly confined and verified via os.Root.
+func ValidateConversionInput(inputPath, outputFormat, quality, confinedRoot string) (string, string, string, error) {
+	format, q, err := validateConversionOptions(outputFormat, quality)
+	if err != nil {
+		return "", "", "", err
+	}
+	cleaned, err := sanitizeConversionInputPath(inputPath)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if strings.TrimSpace(confinedRoot) != "" {
+		resolved, err := resolveConfinedConversionInput(cleaned, confinedRoot)
+		if err != nil {
+			return "", "", "", err
+		}
+		return resolved, format, q, nil
+	}
+
+	if !filepath.IsAbs(cleaned) {
 		return "", "", "", ErrInvalidConversionInput
+	}
+	return filepath.Clean(cleaned), format, q, nil
+}
+
+// ValidateConversionRequest validates outputFormat, quality, and inputPath
+// before invoking ffmpeg. When confinedRoot is non-empty (server/Docker mode),
+// inputPath must resolve inside confinedRoot.
+func ValidateConversionRequest(inputPath, outputFormat, quality, confinedRoot string) (string, string, string, error) {
+	format, q, err := validateConversionOptions(outputFormat, quality)
+	if err != nil {
+		return "", "", "", err
+	}
+	cleaned, err := sanitizeConversionInputPath(inputPath)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if strings.TrimSpace(confinedRoot) != "" {
+		resolved, err := resolveConfinedConversionInput(cleaned, confinedRoot)
+		if err != nil {
+			return "", "", "", err
+		}
+		return resolved, format, q, nil
 	}
 
 	absInput, err := filepath.Abs(cleaned)
@@ -71,21 +166,6 @@ func ValidateConversionRequest(inputPath, outputFormat, quality, confinedRoot st
 	info, err := os.Stat(resolvedInput)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", "", "", ErrInvalidConversionInput
-	}
-
-	if strings.TrimSpace(confinedRoot) != "" {
-		absRoot, err := filepath.Abs(confinedRoot)
-		if err != nil {
-			return "", "", "", ErrInvalidConversionInput
-		}
-		resolvedRoot, err := filepath.EvalSymlinks(absRoot)
-		if err != nil {
-			resolvedRoot = filepath.Clean(absRoot)
-		}
-		rel, err := filepath.Rel(resolvedRoot, resolvedInput)
-		if err != nil || !filepath.IsLocal(rel) {
-			return "", "", "", ErrInvalidConversionInput
-		}
 	}
 
 	return resolvedInput, format, q, nil
