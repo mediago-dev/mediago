@@ -1,5 +1,6 @@
 import {
   DownloadType,
+  extractFirstHttpUrl,
   matchDownloadType,
   type DownloadTask,
 } from "@mediago/common";
@@ -9,7 +10,12 @@ import {
   type DownloadFormType,
 } from "@/store/download-dialog";
 
-export const DOWNLOAD_URL_RE = /^(?:(?:file|https?):\/\/.+|magnet:\?.+)/i;
+const FILE_OR_MAGNET_URL_RE = /^(?:file:\/\/.+|magnet:\?.+)/i;
+
+export function resolveDownloadUrl(value: string): string | undefined {
+  const text = value.trim();
+  return FILE_OR_MAGNET_URL_RE.test(text) ? text : extractFirstHttpUrl(text);
+}
 
 export const DEFAULT_DOWNLOAD_FORM_VALUES: DownloadFormItem = {
   downloadTarget: "local",
@@ -87,15 +93,24 @@ export function parseBatchDownloadRows(text: string): BatchDownloadRow[] {
     .map((value, index) => ({ value: value.trim(), line: index + 1 }))
     .filter(({ value }) => value.length > 0)
     .map(({ line, value }) => {
-      const parts = value.split(/\s+/);
-      const [url = "", name = "", folder = ""] = parts;
+      const [source = "", name = "", folder = "", extra] = value.split(
+        /\s+/,
+        4,
+      );
+      const fileOrMagnet = FILE_OR_MAGNET_URL_RE.test(source);
+      if (!extra && (fileOrMagnet || /^https?\\?:\/\//i.test(source))) {
+        const url = resolveDownloadUrl(source);
+        if (url)
+          return { batchLine: value, line, url, name, folder, valid: true };
+      }
+      const url = fileOrMagnet ? undefined : extractFirstHttpUrl(value);
       return {
         batchLine: value,
-        folder,
         line,
-        name,
-        url,
-        valid: parts.length <= 3 && DOWNLOAD_URL_RE.test(url),
+        url: url ?? source,
+        name: "",
+        folder: "",
+        valid: Boolean(url),
       };
     });
 }
@@ -120,7 +135,7 @@ export function planDownloadSubmission(
     ? parseBatchDownloadRows(values.batchList ?? "")
     : [
         {
-          url: values.url ?? "",
+          url: resolveDownloadUrl(values.url ?? "") ?? "",
           name: values.name ?? "",
           folder: values.folder,
         },

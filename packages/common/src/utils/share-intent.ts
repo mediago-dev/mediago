@@ -13,7 +13,7 @@ export const SHARE_INTENT_MAX_TEXT_LENGTH = 64 * 1024;
 const DOWNLOAD_TYPES = new Set<string>(Object.values(DownloadType));
 const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 const ELECTRON_PROTOCOLS = new Set(["http:", "https:", "file:", "magnet:"]);
-const EXTRACT_HTTP_URL_RE = /https?:\/\/[^\s<>"']+/i;
+const EXTRACT_HTTP_URL_RE = /(https?)\\?:\/\/([^\s<>"]+)/gi;
 const DIRECT_DOWNLOAD_PATH_RE =
   /\.(?:mp4|m4v|mkv|webm|mov|avi|flv|f4v|wmv|mpeg|mpg|ts|rmvb|3gp|3g2|mp3|m4a|m4b|m4p|m4r|aac|ogg|opus|wav|flac|torrent)$/i;
 
@@ -154,12 +154,32 @@ export function extractFirstHttpUrl(
   text: string | null | undefined,
 ): string | undefined {
   if (!text || text.length > SHARE_INTENT_MAX_TEXT_LENGTH) return undefined;
-  const match = text.match(EXTRACT_HTTP_URL_RE)?.[0];
-  if (!match) return undefined;
-  let end = match.length;
-  while (end > 0 && "),.;!?".includes(match[end - 1])) end--;
-  const url = match.slice(0, end);
-  return url.length <= SHARE_INTENT_MAX_URL_LENGTH ? url : undefined;
+  const input = text.trim();
+  for (const match of input.matchAll(EXTRACT_HTTP_URL_RE)) {
+    const [token, scheme, address] = match;
+    let url = `${scheme}://${address}`;
+    if (token !== input) {
+      // In prose, punctuation may touch the link. Keep standalone URLs verbatim.
+      url = url
+        .split(/[，。；！？、…（）【】《》「」『』“”‘’]/u, 1)[0]
+        .replace(/[.,;!?]+$/, "");
+      const before = input[match.index - 1];
+      if (
+        (url.endsWith(")") && url.split(")").length > url.split("(").length) ||
+        (before === "[" && url.endsWith("]")) ||
+        (before === "'" && url.endsWith("'"))
+      ) {
+        url = url.slice(0, -1);
+      }
+    }
+    if (
+      url.length <= SHARE_INTENT_MAX_URL_LENGTH &&
+      isSupportedProtocol(url, WEB_PROTOCOLS)
+    ) {
+      return url;
+    }
+  }
+  return undefined;
 }
 
 export function normalizeShareIntent(

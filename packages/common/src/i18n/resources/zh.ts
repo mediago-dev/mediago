@@ -213,7 +213,8 @@ export const zh = {
   invalidCount: "{{count}} 条无效",
   batchEmptyHint: "输入批量链接后会在这里显示解析结果",
   singleDownload: "单个下载",
-  batchListHelp: "每行一个链接，可在链接后填写视频名称和文件夹名称。",
+  batchListHelp:
+    "每行粘贴一个链接或一段分享文案。链接后可填写视频名称和文件夹名称。",
   additionalHeadersHelp:
     "每行填写一个 Header，例如 Origin: https://example.com",
   videoLink: "视频链接",
@@ -224,7 +225,7 @@ export const zh = {
   additionalHeaders: "附加标头",
   pleaseEnterOnlineVideoUrl: "请输入在线网络视频URL",
   pleaseEnterCorrectVideoLink: "请输入正确的视频链接",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "请输入在线网络视频URL",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "粘贴视频链接或含链接的分享文案",
   videoLikeDescription:
     "请输入视频链接， 确保一行一个\n格式: 视频源 视频名称(可选) 文件夹名称(可选) 例如：\nhttp://example.com/xxx.m3u8 电影1 文件夹1\nhttp://example.com/xxx.m3u8 电影2 文件夹2\nhttp://example.com/xxx.m3u8",
   additionalHeadersDescription:

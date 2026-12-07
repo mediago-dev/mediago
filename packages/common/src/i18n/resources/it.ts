@@ -231,7 +231,7 @@ export const it = {
     "Dopo aver inserito i collegamenti le righe analizzate appariranno qui",
   singleDownload: "Download singolo",
   batchListHelp:
-    "Inserisci un collegamento per riga. Se necessario, aggiungi dopo il collegamento il nome del video e la cartella.",
+    "Incolla un link o un messaggio di condivisione per riga. Dopo il link puoi indicare il nome del video e la cartella.",
   additionalHeadersHelp:
     "Inserisci un'intestazione per riga, ad esempio Origin: https://example.com",
   videoLink: "Collegamento video",
@@ -242,7 +242,8 @@ export const it = {
   additionalHeaders: "Intestazioni personalizzate",
   pleaseEnterOnlineVideoUrl: "Inserisci URL video",
   pleaseEnterCorrectVideoLink: "Inserisci una URL valida",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "Inserisci URL video",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here:
+    "Incolla un link video o un messaggio che lo contiene",
   videoLikeDescription:
     "Inserisci i collegamenti video, uno per riga.\nFormato: nome URL (facoltativo) cartella (facoltativo)\n\nEsempi:\nhttp://eempio.com/xxx.m3u8 cartella film1\nhttp://esempio.com/xxx.m3u8 cartella film2\nhttp://esempio.com/xxx.m3u8",
   additionalHeadersDescription:

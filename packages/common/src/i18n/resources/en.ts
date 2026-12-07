@@ -227,7 +227,7 @@ export const en = {
   batchEmptyHint: "Parsed rows will appear here after you enter links",
   singleDownload: "Single download",
   batchListHelp:
-    "Enter one link per line. Add a video name and folder after the link if needed.",
+    "Paste one link or share message per line. A link can be followed by a video name and folder.",
   additionalHeadersHelp:
     "Enter one header per line, for example Origin: https://example.com",
   videoLink: "Video link",
@@ -238,7 +238,8 @@ export const en = {
   additionalHeaders: "Custom headers",
   pleaseEnterOnlineVideoUrl: "Enter a video URL",
   pleaseEnterCorrectVideoLink: "Enter a valid video link",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "Enter a video URL",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here:
+    "Paste a video link or a message containing one",
   videoLikeDescription:
     "Enter video links, one per line.\nFormat: URL  name (optional)  folder (optional)\n\nExamples:\nhttp://example.com/xxx.m3u8 movie1 folder1\nhttp://example.com/xxx.m3u8 movie2 folder2\nhttp://example.com/xxx.m3u8",
   additionalHeadersDescription:

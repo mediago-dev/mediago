@@ -213,7 +213,8 @@ export const zhTW = {
   invalidCount: "{{count}} 條無效",
   batchEmptyHint: "輸入批次連結後會在這裡顯示解析結果",
   singleDownload: "單個下載",
-  batchListHelp: "每行一個連結，可在連結後填寫影片名稱和資料夾名稱。",
+  batchListHelp:
+    "每行貼上一個連結或一段分享文字。連結後可填寫影片名稱和資料夾名稱。",
   additionalHeadersHelp:
     "每行填寫一個 Header，例如 Origin: https://example.com",
   videoLink: "影片連結",
@@ -224,7 +225,7 @@ export const zhTW = {
   additionalHeaders: "附加標頭",
   pleaseEnterOnlineVideoUrl: "請輸入線上網路影片URL",
   pleaseEnterCorrectVideoLink: "請輸入正確的影片連結",
-  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "請輸入線上網路影片URL",
+  pleaseEnterOnlineVideoUrlOrDragM3U8Here: "貼上影片連結或含連結的分享文字",
   videoLikeDescription:
     "請輸入影片連結， 確保一行一個\n格式: 影片源 影片名稱(可選) 資料夾名稱(可選) 例如：\nhttp://example.com/xxx.m3u8 電影1 資料夾1\nhttp://example.com/xxx.m3u8 電影2 資料夾2\nhttp://example.com/xxx.m3u8",
   additionalHeadersDescription:
