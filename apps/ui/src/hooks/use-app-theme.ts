@@ -23,6 +23,7 @@ export function useAppTheme() {
         "dark",
         resolvedTheme === "dark",
       );
+      document.documentElement.style.colorScheme = resolvedTheme;
       setTheme(resolvedTheme);
     };
     applyTheme();

@@ -31,9 +31,6 @@ export const getDockerTasks = async (
   return response;
 };
 
-export const getActiveDockerTasks = (): Promise<Video[]> =>
-  http.get("/api/docker/downloads/active");
-
 export const startDockerDownload = (id: number): Promise<void> =>
   http.post(`/api/docker/downloads/${id}/start`);
 

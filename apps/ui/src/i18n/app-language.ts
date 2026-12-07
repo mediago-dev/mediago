@@ -8,13 +8,6 @@ interface AppLanguageSynchronizerDependencies {
   setDocumentLanguage: (language: ResolvedAppLanguage) => void;
 }
 
-function unwrapIpcData(result: unknown): unknown {
-  if (result && typeof result === "object" && "code" in result) {
-    return (result as Record<string, unknown>).data;
-  }
-  return result;
-}
-
 function getBrowserLanguage(): string | undefined {
   if (typeof navigator === "undefined") return undefined;
   return navigator.languages?.[0] ?? navigator.language;
@@ -24,8 +17,7 @@ async function getPreferredSystemLanguage(): Promise<string | undefined> {
   const browserLanguage = getBrowserLanguage();
 
   try {
-    const result = await platformApi.app.getPreferredSystemLanguage();
-    const language = unwrapIpcData(result);
+    const language = await platformApi.app.getPreferredSystemLanguage();
     return typeof language === "string" && language.length > 0
       ? language
       : browserLanguage;

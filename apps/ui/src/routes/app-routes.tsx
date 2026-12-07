@@ -1,8 +1,9 @@
 import { DownloadFilter } from "@mediago/common";
 import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { AppBootScreen } from "../components/app-boot-screen";
 import Loading from "../components/loading";
+import { isWeb } from "../environment";
 
 const AppLayout = lazy(() => import("../layout/app-layout"));
 const HomePage = lazy(() => import("../pages/home-page"));
@@ -39,14 +40,16 @@ export function AppRoutes() {
             </Suspense>
           }
         />
-        <Route
-          path="source"
-          element={
-            <Suspense fallback={<Loading />}>
-              <SourceExtract />
-            </Suspense>
-          }
-        />
+        {!isWeb ? (
+          <Route
+            path="source"
+            element={
+              <Suspense fallback={<Loading />}>
+                <SourceExtract />
+              </Suspense>
+            }
+          />
+        ) : null}
         <Route
           path="settings"
           element={
@@ -63,7 +66,7 @@ export function AppRoutes() {
             </Suspense>
           }
         />
-        <Route path="*" element={<div>404</div>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       <Route
         path="signin"
@@ -73,22 +76,26 @@ export function AppRoutes() {
           </Suspense>
         }
       />
-      <Route
-        path="/browser"
-        element={
-          <Suspense fallback={<Loading />}>
-            <SourceExtract page />
-          </Suspense>
-        }
-      />
-      <Route
-        path="/download-dialog"
-        element={
-          <Suspense fallback={<Loading />}>
-            <OverlayDialog />
-          </Suspense>
-        }
-      />
+      {!isWeb ? (
+        <>
+          <Route
+            path="/browser"
+            element={
+              <Suspense fallback={<Loading />}>
+                <SourceExtract page />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/download-dialog"
+            element={
+              <Suspense fallback={<Loading />}>
+                <OverlayDialog />
+              </Suspense>
+            }
+          />
+        </>
+      ) : null}
     </Routes>
   );
 }

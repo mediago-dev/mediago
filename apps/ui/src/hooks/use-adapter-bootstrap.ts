@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { PAGE_LOAD } from "../const";
 import {
   canLoadProtectedConfig,
+  getAdapterCoreUrl,
   initializeAdapter,
 } from "../services/adapter-bootstrap";
 import { useAppStore } from "../store/app";
@@ -10,7 +11,9 @@ import { useConfigReconciliation } from "./use-config-reconciliation";
 
 export function useAdapterBootstrap() {
   const apiKey = useAppStore((state) => state.apiKey);
-  const [adapterReady, setAdapterReady] = useState(false);
+  const [adapterReady, setAdapterReady] = useState(
+    () => getAdapterCoreUrl().length > 0,
+  );
   const { applyInitialConfig, beginInitialConfigLoad } =
     useConfigReconciliation();
 
@@ -22,11 +25,15 @@ export function useAdapterBootstrap() {
     const initialize = () => {
       void initializeAdapter().then((config) => {
         if (!active) return;
-        setAdapterReady(true);
+
+        const hasCoreUrl = getAdapterCoreUrl().length > 0;
+        if (hasCoreUrl) {
+          setAdapterReady(true);
+        }
 
         if (!config) {
-          if (!canLoadProtectedConfig()) return;
-          retryTimer = setTimeout(initialize, 1000);
+          if (hasCoreUrl && !canLoadProtectedConfig()) return;
+          retryTimer = setTimeout(initialize, hasCoreUrl ? 1000 : 250);
           return;
         }
 

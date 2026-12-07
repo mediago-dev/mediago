@@ -1,6 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { resolvePlayerLanguage } from "./language";
+import { AppLanguage, resolveAppLanguage } from "@mediago/common";
 
 const resources = {
   en: {
@@ -63,13 +63,35 @@ const resources = {
   },
 } as const;
 
+type PlayerLanguage = keyof typeof resources;
+
+function resolvePlayerLanguage(): PlayerLanguage {
+  const candidates: string[] = [];
+  if (typeof window !== "undefined") {
+    const queryLang = new URLSearchParams(window.location.search).get("lang");
+    if (queryLang) candidates.push(queryLang);
+  }
+  if (typeof navigator !== "undefined") {
+    if (Array.isArray(navigator.languages))
+      candidates.push(...navigator.languages);
+    if (navigator.language) candidates.push(navigator.language);
+  }
+
+  for (const raw of candidates) {
+    const resolved = resolveAppLanguage(AppLanguage.System, raw);
+    if (resolved === AppLanguage.ZH) return "zh-CN";
+    if (resolved === AppLanguage.ZH_TW) return "zh-TW";
+    if (resolved === AppLanguage.IT) return "it";
+    if (resolved === AppLanguage.EN) return "en";
+  }
+  return "en";
+}
+
 export const playerLanguage = resolvePlayerLanguage();
 
 export const playerI18nReady = i18n.use(initReactI18next).init({
   fallbackLng: "en",
-  interpolation: {
-    escapeValue: false,
-  },
+  interpolation: { escapeValue: false },
   lng: playerLanguage,
   resources,
   supportedLngs: ["en", "zh-CN", "it", "zh-TW"],

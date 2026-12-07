@@ -1,6 +1,7 @@
 import { LogOut, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { useSWRConfig } from "swr";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -21,10 +22,12 @@ interface Props {
 export function ServerAccountMenu({ compact }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { mutate } = useSWRConfig();
   const setAppStore = useAppStore((state) => state.setAppStore);
 
   const handleSignOut = () => {
     setAppStore({ apiKey: "" });
+    void mutate(() => true, undefined, { revalidate: false });
     navigate("/signin", { replace: true });
   };
 

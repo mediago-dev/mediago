@@ -34,14 +34,17 @@ export function ShareIntentConsumer() {
       void drainElectronIntents();
     };
 
-    platform.on(IpcEvent.app.shareIntentAvailable, handleAvailable);
+    const unsubscribe = platform.on(
+      IpcEvent.app.shareIntentAvailable,
+      handleAvailable,
+    );
     enqueue(drainPendingWebShareIntents());
     if (consumeStartupShareError())
       toast.add({ title: t("shareIntentInvalid"), type: "error" });
     void drainElectronIntents();
 
     return () => {
-      platform.off(IpcEvent.app.shareIntentAvailable, handleAvailable);
+      unsubscribe();
     };
   }, [enqueue, platform, t]);
 

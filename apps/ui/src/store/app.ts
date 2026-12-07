@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { persist } from "zustand/middleware";
+import { isWeb } from "../environment";
 import { migrateAppStore } from "./app-store-migration";
 import { AppLanguage, type AppStore, AppTheme } from "@mediago/common";
 import { syncAppLanguage } from "../i18n/app-language";
@@ -68,6 +69,18 @@ export const useAppStore = create<AppStore & Actions>()(
         name: "appstore-storage",
         version: 1,
         migrate: migrateAppStore,
+        partialize: (state) => {
+          const {
+            setAppStore: _setAppStore,
+            mcpToken: _mcpToken,
+            proxy: _proxy,
+            apiKey,
+            ...rest
+          } = state;
+          // Persist apiKey only in web mode (where it is the session credential);
+          // desktop loads server config directly from Go Core on every launch.
+          return isWeb ? { ...rest, apiKey } : rest;
+        },
       },
     ),
   ),

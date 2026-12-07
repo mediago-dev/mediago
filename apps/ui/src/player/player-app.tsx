@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import videojs from "video.js";
 import itVideoJsMessages from "video.js/dist/lang/it.json";
 import zhCNVideoJsMessages from "video.js/dist/lang/zh-CN.json";
+import zhTWVideoJsMessages from "video.js/dist/lang/zh-TW.json";
 import "video.js/dist/video-js.css";
 import "@videojs/themes/dist/sea/index.css";
 import "./player-theme.css";
@@ -20,18 +21,19 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { cn } from "@/utils";
 import {
   type VideoItem,
   getVideoById,
   getVideoList,
   getVideoListKey,
+  getVideoURL,
 } from "./api";
-import { cn, getVideoURL } from "./lib/utils";
-import { usePlayerSize } from "./hooks/usePlayerSize";
 import { playerLanguage } from "./i18n";
 
 videojs.addLanguage("it", itVideoJsMessages);
 videojs.addLanguage("zh-CN", zhCNVideoJsMessages);
+videojs.addLanguage("zh-TW", zhTWVideoJsMessages);
 
 interface PlaylistItemProps {
   video: VideoItem;
@@ -55,7 +57,7 @@ const PlaylistItem = memo(function PlaylistItem({
           type="button"
           onClick={handleClick}
           className={cn(
-            "w-full rounded-md border p-3 text-left text-sm transition-colors hover:bg-accent",
+            "w-full cursor-pointer rounded-md border p-3 text-left text-sm transition-colors hover:bg-accent",
             {
               "border-blue-500 bg-blue-50 text-blue-600 dark:border-blue-500 dark:bg-blue-950 dark:text-blue-400":
                 isActive,
@@ -69,16 +71,18 @@ const PlaylistItem = memo(function PlaylistItem({
   }
 
   return (
-    <li
-      className={cn(
-        "cursor-pointer rounded-md p-3 text-sm transition-colors hover:bg-accent",
-        {
-          "bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400":
-            isActive,
-        },
-      )}
-    >
-      <button type="button" className="w-full text-left" onClick={handleClick}>
+    <li>
+      <button
+        type="button"
+        onClick={handleClick}
+        className={cn(
+          "w-full cursor-pointer rounded-md p-3 text-left text-sm transition-colors hover:bg-accent",
+          {
+            "bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400":
+              isActive,
+          },
+        )}
+      >
         <div className="line-clamp-2">{video.title}</div>
       </button>
     </li>
@@ -123,7 +127,7 @@ function PlayerFeedback({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-blue-500 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+            className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md bg-blue-500 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
           >
             <RefreshCw className="size-4" />
             {t("refresh")}
@@ -134,7 +138,7 @@ function PlayerFeedback({
   );
 }
 
-export default function PlayerPage() {
+export default function PlayerApp() {
   const { t } = useTranslation();
   const [currentVideo, setCurrentVideo] = useState("");
   const [open, setOpen] = useState(false);
@@ -154,21 +158,40 @@ export default function PlayerPage() {
   });
   const hasVideos = Array.isArray(videoList) && videoList.length > 0;
 
-  const { calculateAndSetPlayerSize } = usePlayerSize(
-    playerRef,
-    videoContainer,
-    size,
-  );
+  const syncPlayerSize = useMemoizedFn(() => {
+    const player = playerRef.current;
+    if (!player || player.isDisposed()) return;
+    const videoWidth = player.videoWidth();
+    const videoHeight = player.videoHeight();
+    const containerWidth = size?.width || 0;
+    const containerHeight = size?.height || 0;
+    if (!videoWidth || !videoHeight || !containerWidth || !containerHeight) {
+      return;
+    }
+
+    const containerAspect = containerWidth / containerHeight;
+    const videoAspect = videoWidth / videoHeight;
+    if (containerAspect > videoAspect) {
+      player.width(containerHeight * videoAspect);
+      player.height(containerHeight);
+    } else {
+      player.width(containerWidth);
+      player.height(containerWidth / videoAspect);
+    }
+  });
+
+  useEffect(() => {
+    syncPlayerSize();
+  }, [size?.width, size?.height, syncPlayerSize]);
 
   const changeVideoAndPlay = useMemoizedFn((url: string, mimeType?: string) => {
-    if (!playerRef.current) return;
-
+    if (!playerRef.current || playerRef.current.isDisposed()) return;
     setCurrentVideo(url);
     playerRef.current.src({
       src: getVideoURL(url),
       type: mimeType || "video/mp4",
     });
-    playerRef.current.play();
+    void playerRef.current.play()?.catch(() => undefined);
   });
 
   useEffect(() => {
@@ -178,23 +201,13 @@ export default function PlayerPage() {
       const videoElement = document.createElement("video-js");
       videoRef.current?.appendChild(videoElement);
 
-      playerRef.current = videojs(
-        videoElement,
-        {
-          controls: true,
-          language: playerLanguage,
-        },
-        () => {
-          videojs.log("player is ready");
-        },
-      );
+      playerRef.current = videojs(videoElement, {
+        controls: true,
+        language: playerLanguage,
+      });
 
       playerRef.current.on("loadedmetadata", () => {
-        if (!playerRef.current) return;
-
-        videojs.log("Metadata loaded, ready to play");
-
-        calculateAndSetPlayerSize();
+        syncPlayerSize();
       });
     }
 
@@ -204,46 +217,45 @@ export default function PlayerPage() {
         playerRef.current = null;
       }
     };
-  }, [calculateAndSetPlayerSize, hasVideos]);
+  }, [syncPlayerSize, hasVideos]);
 
   useEffect(() => {
-    if (!playerRef.current) return;
+    if (!playerRef.current || !hasVideos) return;
 
-    // Check for ?id= query parameter to auto-play a specific video by task ID
     const params = new URLSearchParams(window.location.search);
-    const targetId = params.get("id");
+    const rawId = params.get("id");
+    const parsedId = rawId ? Number(rawId) : Number.NaN;
 
-    if (targetId) {
-      getVideoById(Number(targetId))
+    if (Number.isInteger(parsedId) && parsedId > 0) {
+      const controller = new AbortController();
+      void getVideoById(parsedId, controller.signal)
         .then((video) => {
-          if (video?.url) {
+          if (!controller.signal.aborted && video?.url) {
             changeVideoAndPlay(video.url, video.mimeType);
           }
         })
         .catch(() => {
-          // Fallback to first video in list
-          if (Array.isArray(videoList) && videoList.length > 0) {
-            const v = videoList[0];
-            changeVideoAndPlay(v.url, v.mimeType);
+          if (
+            !controller.signal.aborted &&
+            Array.isArray(videoList) &&
+            videoList.length > 0
+          ) {
+            const first = videoList[0];
+            changeVideoAndPlay(first.url, first.mimeType);
           }
         });
-      return;
+      return () => controller.abort();
     }
 
-    // Default: play the first video in the list
     if (Array.isArray(videoList) && videoList.length > 0) {
-      const v = videoList[0];
-      changeVideoAndPlay(v.url, v.mimeType);
+      const first = videoList[0];
+      changeVideoAndPlay(first.url, first.mimeType);
     }
-  }, [videoList, changeVideoAndPlay]);
+  }, [videoList, hasVideos, changeVideoAndPlay]);
 
   const handleVideoClick = useMemoizedFn((video: VideoItem) => {
     changeVideoAndPlay(video.url, video.mimeType);
     setOpen(false);
-  });
-
-  const handleOpen = useMemoizedFn(() => {
-    setOpen(true);
   });
 
   if (isLoading) {
@@ -279,15 +291,13 @@ export default function PlayerPage() {
   }
 
   return (
-    <div className="group relative flex h-full w-full flex-col dark:bg-[#141415] md:flex-row">
-      {/* Desktop/Tablet: Show list button on hover (hidden on mobile) */}
+    <div className="group relative flex h-screen w-screen flex-col dark:bg-[#141415] md:flex-row">
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger
           render={
             <button
               type="button"
-              className="absolute right-5 top-5 z-50 hidden cursor-pointer items-center gap-2 rounded-md border border-white/80 bg-black/50 px-3 py-1.5 text-sm text-white backdrop-blur-sm transition-all hover:bg-black/70 md:group-hover:flex"
-              onClick={handleOpen}
+              className="absolute right-5 top-5 z-50 hidden cursor-pointer items-center gap-2 rounded-md border border-white/80 bg-black/50 px-3 py-1.5 text-sm text-white opacity-80 backdrop-blur-sm transition-all hover:bg-black/70 hover:opacity-100 focus-visible:opacity-100 md:flex"
             />
           }
         >
@@ -295,7 +305,6 @@ export default function PlayerPage() {
           <span className="hidden sm:inline">{t("playlist")}</span>
         </SheetTrigger>
 
-        {/* Desktop/Tablet: Right drawer (not used on mobile) */}
         <SheetContent
           side="right"
           className="hidden w-full sm:max-w-md md:block md:max-w-lg"
@@ -318,19 +327,17 @@ export default function PlayerPage() {
         </SheetContent>
       </Sheet>
 
-      {/* Video Player - Mobile has reduced height */}
       <div
-        className="h-[40vh] w-full md:h-full bg-black overflow-hidden"
+        className="h-[40vh] w-full overflow-hidden bg-black md:h-full"
         data-vjs-player
         ref={videoContainer}
       >
         <div
-          className="w-full h-full vjs-theme-sea flex items-center justify-center"
+          className="vjs-theme-sea flex h-full w-full items-center justify-center"
           ref={videoRef}
-        ></div>
+        />
       </div>
 
-      {/* Mobile: Bottom video list (visible only on small screens) */}
       <div className="block flex-1 overflow-hidden border-t border-border bg-background md:hidden">
         <div className="flex h-full flex-col p-4">
           <h3 className="mb-3 text-sm font-semibold">{t("playlist")}</h3>

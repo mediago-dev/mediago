@@ -5,7 +5,7 @@ import { useSessionStore } from "../store/session";
 import { usePlatform } from "./use-platform";
 
 export function useDesktopEvents() {
-  const { browser, on, off, update } = usePlatform();
+  const { browser, on, update } = usePlatform();
   const setUpdateState = useSessionStore((state) => state.setUpdateState);
   const hydrateSnapshot = useBrowserStore((state) => state.hydrateSnapshot);
 
@@ -16,13 +16,12 @@ export function useDesktopEvents() {
         .then(hydrateSnapshot)
         .catch(() => undefined);
     };
-    const onUpdateStateChanged = (...args: unknown[]) => {
-      const nextState = args[1] as UpdateState | undefined;
-      if (nextState) setUpdateState(nextState);
+    const onUpdateStateChanged = (nextState: unknown) => {
+      if (nextState) setUpdateState(nextState as UpdateState);
     };
 
-    on("browser:privacyChanged", onPrivacyChanged);
-    on("update:stateChanged", onUpdateStateChanged);
+    const unsubPrivacy = on("browser:privacyChanged", onPrivacyChanged);
+    const unsubUpdate = on("update:stateChanged", onUpdateStateChanged);
     if (update?.getState) {
       void update
         .getState()
@@ -31,8 +30,8 @@ export function useDesktopEvents() {
     }
 
     return () => {
-      off("browser:privacyChanged", onPrivacyChanged);
-      off("update:stateChanged", onUpdateStateChanged);
+      unsubPrivacy();
+      unsubUpdate();
     };
-  }, [browser, hydrateSnapshot, off, on, setUpdateState, update]);
+  }, [browser, hydrateSnapshot, on, setUpdateState, update]);
 }

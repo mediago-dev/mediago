@@ -5,7 +5,6 @@ import "dayjs/locale/it";
 import "dayjs/locale/zh-cn";
 import { twMerge } from "tailwind-merge";
 import { isUrl } from "./url";
-import { DownloadType, inferDownloadType } from "@mediago/common";
 
 export { isWeb } from "../environment";
 
@@ -55,26 +54,6 @@ export function formatRelativeTime(
   return value.locale(locale).fromNow();
 }
 
-export function getFileName(url: string) {
-  const urlObject = new URL(url);
-  const name = urlObject.pathname.split("/").pop() || "";
-  return decodeURIComponent(name);
-}
-
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
-
-export function isDownloadType(value: string | null): value is DownloadType {
-  if (!value) return false;
-
-  return Object.values(DownloadType).includes(value as DownloadType);
-}
-
-export const urlDownloadType = (url: string): DownloadType => {
-  return inferDownloadType(url);
-};
-
-export const convertPlainObject = (obj: unknown) => {
-  return JSON.parse(JSON.stringify(obj));
-};

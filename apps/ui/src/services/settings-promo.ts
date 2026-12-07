@@ -1,6 +1,3 @@
-import settingsPromoPreviewImageUrl from "../../../../remote-config/assets/settings-promo-drama.webp?url";
-import settingsPromoSidebarPreviewImageUrl from "../../../../remote-config/assets/settings-promo-drama-sidebar.webp?url";
-
 export const SETTINGS_PROMO_URL =
   import.meta.env.APP_SETTINGS_PROMO_URL ||
   "https://raw.githubusercontent.com/mediago-dev/mediago/master/remote-config/settings-promo.json";
@@ -325,6 +322,13 @@ export async function loadSettingsPromoManifest(
     sourceUrl === SETTINGS_PROMO_URL &&
     options.fetcher === undefined
   ) {
+    const [
+      { default: settingsPromoPreviewImageUrl },
+      { default: settingsPromoSidebarPreviewImageUrl },
+    ] = await Promise.all([
+      import("../../../../remote-config/assets/settings-promo-drama.webp?url"),
+      import("../../../../remote-config/assets/settings-promo-drama-sidebar.webp?url"),
+    ]);
     return {
       schemaVersion: 5,
       enabled: true,

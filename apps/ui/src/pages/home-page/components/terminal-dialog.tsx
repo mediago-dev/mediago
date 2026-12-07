@@ -1,9 +1,8 @@
-import { X } from "lucide-react";
 import type { TaskOrigin } from "@mediago/common";
-import type React from "react";
-import { useTranslation } from "react-i18next";
 import { useMemoizedFn } from "ahooks";
-import Terminal from "@/components/download-terminal";
+import { X } from "lucide-react";
+import { lazy, Suspense, type MouseEvent, type ReactElement } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogClose,
@@ -13,8 +12,10 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
+const Terminal = lazy(() => import("@/components/download-terminal"));
+
 interface Props {
-  trigger: React.ReactElement;
+  trigger: ReactElement;
   title: string;
   id: number;
   origin?: TaskOrigin;
@@ -28,7 +29,7 @@ export function TerminalDialog({
 }: Props) {
   const { t } = useTranslation();
   const stopContextPropagation = useMemoizedFn(
-    (event: React.MouseEvent<HTMLDivElement>) => event.stopPropagation(),
+    (event: MouseEvent<HTMLDivElement>) => event.stopPropagation(),
   );
 
   return (
@@ -55,18 +56,26 @@ export function TerminalDialog({
                 type="button"
                 title={t("close")}
                 aria-label={t("close")}
-                className="flex size-7 items-center justify-center rounded-md text-[#7f8795] transition-colors hover:bg-white/10 hover:text-white"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[#7f8795] transition-colors hover:bg-white/10 hover:text-white"
               />
             }
           >
             <X className="size-4" />
           </DialogClose>
         </div>
-        <Terminal
-          id={id}
-          origin={origin}
-          className="h-[min(58vh,400px)] w-full p-3"
-        />
+        <Suspense
+          fallback={
+            <div className="flex h-[min(58vh,400px)] w-full items-center justify-center p-3 font-mono text-xs text-[#7f8795]">
+              {t("loading")}
+            </div>
+          }
+        >
+          <Terminal
+            id={id}
+            origin={origin}
+            className="h-[min(58vh,400px)] w-full p-3"
+          />
+        </Suspense>
       </DialogContent>
     </Dialog>
   );

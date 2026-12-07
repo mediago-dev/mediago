@@ -199,7 +199,7 @@ export const BrowserSettingsCard = memo(function BrowserSettingsCard() {
   const exportFavorites = async () => {
     try {
       const content = await exportFavoritesApi();
-      await dialog.save({
+      const savedPath = await dialog.save({
         content:
           typeof content === "string"
             ? content
@@ -207,6 +207,7 @@ export const BrowserSettingsCard = memo(function BrowserSettingsCard() {
         defaultPath: "favorites.json",
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
+      if (!savedPath) return;
       toast.add({ title: t("exportFavoriteSuccess"), type: "success" });
     } catch {
       toast.add({ title: t("exportFavoriteFailed"), type: "error" });
@@ -222,7 +223,10 @@ export const BrowserSettingsCard = memo(function BrowserSettingsCard() {
       });
       if (!contents?.length) return;
       const favorites = JSON.parse(contents[0]);
-      if (Array.isArray(favorites)) await importFavorites(favorites);
+      if (!Array.isArray(favorites)) {
+        throw new Error("Invalid favorites format");
+      }
+      await importFavorites(favorites);
       toast.add({ title: t("importFavoriteSuccess"), type: "success" });
     } catch {
       toast.add({ title: t("importFavoriteFailed"), type: "error" });
@@ -365,13 +369,13 @@ export const SkillsSettingsCard = memo(function SkillsSettingsCard() {
   const { t } = useTranslation();
   const { envPath } = useEnvPath();
   const apiKey = useAppStore((state) => state.apiKey);
-  const coreUrl = envPath?.playerUrl
-    ? envPath.playerUrl.replace(/\/player\/$/, "")
-    : "";
+  const coreUrl =
+    getAdapterCoreUrl() ||
+    (envPath?.playerUrl ? envPath.playerUrl.replace(/\/player\/$/, "") : "");
   const installCommand = t("skillsInstallCmd");
   const fallbackCoreUrl = isWeb
-    ? coreUrl || "http://localhost:8899"
-    : coreUrl || "http://localhost:39719";
+    ? coreUrl || window.location.origin
+    : coreUrl || "http://127.0.0.1:39719";
   const setupCommand = isWeb
     ? apiKey
       ? t("skillsSetupWithApiKey", { url: fallbackCoreUrl, apiKey })
@@ -563,7 +567,7 @@ export const MCPSettingsCard = memo(function MCPSettingsCard() {
   const token = useAppStore((state) => state.mcpToken);
   const { data: status, mutate } = useSWR(getMCPStatusKey, getMCPStatus, {
     dedupingInterval: 250,
-    refreshInterval: 1500,
+    refreshInterval: enabled ? 1500 : 0,
   });
   const isStatusPending = status === undefined || status.enabled !== enabled;
   const coreUrl = getAdapterCoreUrl();

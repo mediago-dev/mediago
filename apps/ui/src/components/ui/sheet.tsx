@@ -2,20 +2,21 @@ import * as React from "react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { cn } from "@/utils";
 
-import { cn } from "../../lib/utils";
-
-function Sheet({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Root> & { className?: string }) {
+function Sheet(
+  props: React.ComponentProps<typeof SheetPrimitive.Root> & {
+    className?: string;
+  },
+) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
 }
 
-function SheetTrigger({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Trigger> & {
-  className?: string;
-}) {
+function SheetTrigger(
+  props: React.ComponentProps<typeof SheetPrimitive.Trigger> & {
+    className?: string;
+  },
+) {
   return (
     <SheetPrimitive.Trigger
       data-slot="sheet-trigger"
@@ -28,24 +29,9 @@ function SheetTrigger({
   );
 }
 
-function SheetClose({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Close> & { className?: string }) {
-  return (
-    <SheetPrimitive.Close
-      data-slot="sheet-close"
-      {...props}
-      className={cn(
-        "cursor-pointer disabled:cursor-not-allowed data-[disabled]:cursor-not-allowed",
-        props.className,
-      )}
-    />
-  );
-}
-
-function SheetPortal({
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Portal>) {
+function SheetPortal(
+  props: React.ComponentProps<typeof SheetPrimitive.Portal>,
+) {
   return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
 }
 
@@ -117,20 +103,12 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
-      {...props}
-    />
-  );
-}
-
 function SheetTitle({
   className,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Title> & { className?: string }) {
+}: React.ComponentProps<typeof SheetPrimitive.Title> & {
+  className?: string;
+}) {
   return (
     <SheetPrimitive.Title
       data-slot="sheet-title"
@@ -140,28 +118,4 @@ function SheetTitle({
   );
 }
 
-function SheetDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Description> & {
-  className?: string;
-}) {
-  return (
-    <SheetPrimitive.Description
-      data-slot="sheet-description"
-      className={cn("text-muted-foreground text-sm", className)}
-      {...props}
-    />
-  );
-}
-
-export {
-  Sheet,
-  SheetTrigger,
-  SheetClose,
-  SheetContent,
-  SheetHeader,
-  SheetFooter,
-  SheetTitle,
-  SheetDescription,
-};
+export { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle };

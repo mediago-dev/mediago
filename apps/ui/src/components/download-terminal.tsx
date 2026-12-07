@@ -1,12 +1,11 @@
+import type { TaskOrigin } from "@mediago/common";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { type FC, type ReactNode, useEffect, useRef } from "react";
 import useSWR from "swr";
-import type { TaskOrigin } from "@mediago/common";
 import { getDockerDownloadLog } from "@/api/docker-download-task";
 import { getDownloadLog } from "@/api/download-task";
-import { usePlatform } from "@/hooks/use-platform";
 import { cn } from "@/utils";
 
 interface TerminalProps {
@@ -23,7 +22,8 @@ const Terminal: FC<TerminalProps> = ({
   header,
 }) => {
   const terminalRef = useRef<HTMLDivElement | null>(null);
-  const { on, off } = usePlatform();
+  const instanceRef = useRef<XTerminal | null>(null);
+  const writtenLogRef = useRef("");
   const { data } = useSWR(
     { key: "download-log", args: { id, origin } },
     ({ args }) =>
@@ -63,6 +63,9 @@ const Terminal: FC<TerminalProps> = ({
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(element);
+    instanceRef.current = terminal;
+    writtenLogRef.current = "";
+
     const fit = () => {
       try {
         fitAddon.fit();
@@ -87,26 +90,34 @@ const Terminal: FC<TerminalProps> = ({
       return false;
     });
 
-    if (data?.log) terminal.write(data.log);
-
-    const onDownloadMessage = (...args: unknown[]) => {
-      const messageId = args[1];
-      const message = args[2];
-      if (id === messageId && typeof message === "string") {
-        terminal.write(message);
-      }
-    };
     const resizeObserver = new ResizeObserver(fit);
     resizeObserver.observe(element);
-    if (origin === "local") on("download-message", onDownloadMessage);
 
     return () => {
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
-      if (origin === "local") off("download-message", onDownloadMessage);
+      instanceRef.current = null;
+      writtenLogRef.current = "";
       terminal.dispose();
     };
-  }, [data, id, off, on, origin]);
+  }, [id, origin]);
+
+  useEffect(() => {
+    const terminal = instanceRef.current;
+    const nextLog = data?.log ?? "";
+    if (!terminal || nextLog === writtenLogRef.current) return;
+
+    if (
+      writtenLogRef.current.length > 0 &&
+      nextLog.startsWith(writtenLogRef.current)
+    ) {
+      terminal.write(nextLog.slice(writtenLogRef.current.length));
+    } else {
+      terminal.reset();
+      if (nextLog) terminal.write(nextLog);
+    }
+    writtenLogRef.current = nextLog;
+  }, [data?.log, id, origin]);
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>

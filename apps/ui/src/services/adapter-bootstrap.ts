@@ -1,6 +1,7 @@
 import type { AppStore } from "@mediago/common";
 import { getConfig } from "../api/config";
 import { initGoEvents } from "../api/events";
+import { platformApi } from "../hooks/adapters";
 import { useAppStore } from "../store/app";
 import { isWeb } from "../utils";
 import { setupHttp } from "../utils/http";
@@ -30,14 +31,8 @@ export function initializeAdapter(): Promise<AppStore | null> {
           import.meta.env.DEV,
         );
       } else if (!coreUrl) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const ipcResult: any = await window.electron?.app?.getEnvPath();
-        const envPath =
-          ipcResult && "code" in ipcResult && ipcResult.code === 0
-            ? ipcResult.data
-            : ipcResult;
-        if (envPath && "coreUrl" in envPath && envPath.coreUrl) {
+        const envPath = await platformApi.app.getEnvPath();
+        if (envPath?.coreUrl) {
           coreUrl = envPath.coreUrl;
         }
       }

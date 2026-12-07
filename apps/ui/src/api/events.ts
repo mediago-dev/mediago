@@ -150,8 +150,10 @@ export function initGoEvents(coreUrl: string) {
       const ids: number[] = Array.isArray(payload?.ids)
         ? payload.ids.map((id: unknown) => Number(id))
         : [];
-      const { increase } = useDownloadStore.getState();
-      for (let i = 0; i < count; i++) increase();
+      if (window.location.pathname !== "/") {
+        const { increase } = useDownloadStore.getState();
+        for (let i = 0; i < count; i++) increase();
+      }
 
       // Also fan out to download-event listeners so `useTasks` can
       // revalidate its list — otherwise tasks imported externally
@@ -172,8 +174,14 @@ export function initGoEvents(coreUrl: string) {
   });
 
   es.addEventListener("config-changed", (e) => {
-    const payload = JSON.parse(e.data);
-    dispatchConfig({ key: payload.key, value: payload.value });
+    try {
+      const payload = JSON.parse(e.data);
+      if (payload && typeof payload.key === "string") {
+        dispatchConfig({ key: payload.key, value: payload.value });
+      }
+    } catch {
+      // ignore malformed payloads
+    }
   });
 
   // Check on init whether there are already active downloads
@@ -261,9 +269,7 @@ async function pollProgress() {
     if (requestGeneration !== pollingGeneration || !pollingEnabled) return;
 
     const activeTasks = result.tasks.filter(
-      (task) =>
-        task.status === "downloading" &&
-        (task.isLive || (task.percent > 0 && task.percent < 100)),
+      (task) => task.status === "downloading",
     );
     if (activeTasks.length > 0) {
       const progress = activeTasks.map((t) => ({

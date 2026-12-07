@@ -93,16 +93,50 @@ export function parseBatchDownloadRows(text: string): BatchDownloadRow[] {
     .map((value, index) => ({ value: value.trim(), line: index + 1 }))
     .filter(({ value }) => value.length > 0)
     .map(({ line, value }) => {
-      const [source = "", name = "", folder = "", extra] = value.split(
-        /\s+/,
-        4,
-      );
-      const fileOrMagnet = FILE_OR_MAGNET_URL_RE.test(source);
-      if (!extra && (fileOrMagnet || /^https?\\?:\/\//i.test(source))) {
-        const url = resolveDownloadUrl(source);
-        if (url)
-          return { batchLine: value, line, url, name, folder, valid: true };
+      if (value.includes("\t")) {
+        const [rawSource = "", rawName = "", rawFolder = ""] = value
+          .split(/\t+/)
+          .map((part) => part.trim());
+        const url = resolveDownloadUrl(rawSource);
+        if (url) {
+          return {
+            batchLine: value,
+            line,
+            url,
+            name: rawName,
+            folder: rawFolder,
+            valid: true,
+          };
+        }
       }
+
+      const firstSpace = value.search(/\s/);
+      const source = firstSpace === -1 ? value : value.slice(0, firstSpace);
+      const rest = firstSpace === -1 ? "" : value.slice(firstSpace).trim();
+      const fileOrMagnet = FILE_OR_MAGNET_URL_RE.test(source);
+      if (fileOrMagnet || /^https?\\?:\/\//i.test(source)) {
+        const url = resolveDownloadUrl(source);
+        if (url) {
+          let name = "";
+          let folder = "";
+          const quotedMatch = /^"([^"]+)"(?:\s+(.+))?$/.exec(rest);
+          if (quotedMatch) {
+            name = quotedMatch[1].trim();
+            folder = (quotedMatch[2] ?? "").trim();
+          } else if (rest) {
+            const parts = rest.split(/\s+/);
+            if (parts.length === 1) {
+              name = parts[0];
+            } else if (parts.length === 2) {
+              [name, folder] = parts;
+            } else {
+              name = rest;
+            }
+          }
+          return { batchLine: value, line, url, name, folder, valid: true };
+        }
+      }
+
       const url = fileOrMagnet ? undefined : extractFirstHttpUrl(value);
       return {
         batchLine: value,

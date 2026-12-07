@@ -1,29 +1,15 @@
-import { getAuthStatus } from "@/api/auth";
+import { createElement, Fragment, type ReactNode } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAppStore } from "@/store/app";
 import { isWeb } from "@/utils";
-import { createElement, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 
-function WebAuthGuard() {
-  const navigate = useNavigate();
+export function AuthGuard({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const apiKey = useAppStore((state) => state.apiKey);
 
-  useEffect(() => {
-    if (!isWeb || location.pathname === "/signin" || apiKey) return;
+  if (isWeb && location.pathname !== "/signin" && !apiKey) {
+    return createElement(Navigate, { to: "/signin", replace: true });
+  }
 
-    getAuthStatus()
-      .then(() => {
-        navigate("/signin");
-      })
-      .catch(() => {
-        // The HTTP interceptor handles 401. Ignore startup connection errors.
-      });
-  }, [apiKey, location.pathname, navigate]);
-
-  return null;
-}
-
-export function AuthGuard() {
-  return isWeb ? createElement(WebAuthGuard) : null;
+  return createElement(Fragment, null, children);
 }
