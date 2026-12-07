@@ -37,8 +37,18 @@ export function normalizeConnectionDraft(
 export function validateConnectionDraft(
   draft: ConnectionDraft,
 ): LocalizedMessage | null {
-  if (draft.mode === "docker-http" && !draft.serverUrl.trim()) {
+  if (draft.mode !== "docker-http") return null;
+  const trimmed = draft.serverUrl.trim();
+  if (!trimmed) {
     return { key: "errors.dockerServerRequired" };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { key: "errors.dockerServerInvalidUrl" };
+    }
+  } catch {
+    return { key: "errors.dockerServerInvalidUrl" };
   }
   return null;
 }

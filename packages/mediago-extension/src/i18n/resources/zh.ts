@@ -148,6 +148,7 @@ const resource = {
   errors: {
     serverUrlRequired: "请先填写服务器 URL",
     dockerServerRequired: "Docker 模式必须填写服务器 URL",
+    dockerServerInvalidUrl: "服务器 URL 必须以 http:// 或 https:// 开头",
     schemaBatchNotSupported:
       "Schema 模式一次只能导入一条；批量导入请切换到 HTTP 模式（Options 页）",
     schemaHeadersNotSupported:

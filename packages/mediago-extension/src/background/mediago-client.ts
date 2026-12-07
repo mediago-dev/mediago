@@ -20,6 +20,15 @@ function withApiKey(headers: HeadersInit, apiKey?: string): HeadersInit {
   return { ...headers, "X-API-Key": apiKey };
 }
 
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function joinUrl(base: string, path: string): string {
   const trimmed = base.replace(/\/+$/, "");
   const suffix = path.startsWith("/") ? path : `/${path}`;
@@ -205,6 +214,7 @@ async function importViaHttp(
         tasks: sourcesToTasks(sources),
         startDownload: opts.startDownload,
       }),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       let message = `HTTP ${res.status}`;
@@ -338,7 +348,7 @@ export function httpConfigFor(settings: ExtensionSettings): HttpConfig | null {
     return { serverUrl: DESKTOP_HTTP_BASE, language };
   }
   if (settings.mode === "docker-http") {
-    if (!settings.serverUrl) return null;
+    if (!settings.serverUrl || !isValidHttpUrl(settings.serverUrl)) return null;
     return {
       serverUrl: settings.serverUrl,
       apiKey: settings.apiKey || undefined,
@@ -357,6 +367,9 @@ export async function probe(
   if (mode === "desktop-schema") return probeSchemaPing();
   const base = mode === "desktop-http" ? DESKTOP_HTTP_BASE : serverUrl;
   if (!base) return { ok: false, message: { key: "errors.serverUrlRequired" } };
+  if (!isValidHttpUrl(base)) {
+    return { ok: false, message: { key: "errors.dockerServerInvalidUrl" } };
+  }
   return probeHttp({ serverUrl: base, apiKey, language });
 }
 
@@ -391,6 +404,13 @@ export async function importSources(
           ok: false,
           count: 0,
           error: { key: "errors.dockerNotConfigured" },
+        };
+      }
+      if (!isValidHttpUrl(settings.serverUrl)) {
+        return {
+          ok: false,
+          count: 0,
+          error: { key: "errors.dockerServerInvalidUrl" },
         };
       }
       return importViaHttp(

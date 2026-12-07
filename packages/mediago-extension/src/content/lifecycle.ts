@@ -1,8 +1,8 @@
 import type { PageActionController } from "./page-action-controller";
 
 export interface ContentScriptWindowTarget {
-  addEventListener(type: "unload", listener: () => void): void;
-  removeEventListener(type: "unload", listener: () => void): void;
+  addEventListener(type: "pagehide", listener: () => void): void;
+  removeEventListener(type: "pagehide", listener: () => void): void;
 }
 
 const activeContentScripts = new WeakMap<object, () => void>();
@@ -21,13 +21,13 @@ export function installPageActionContentScript(
     if (disposed) return;
     disposed = true;
     activeContentScripts.delete(windowTarget);
-    windowTarget.removeEventListener("unload", cleanup);
+    windowTarget.removeEventListener("pagehide", cleanup);
     controller?.destroy();
     controller = null;
   };
 
   activeContentScripts.set(windowTarget, cleanup);
-  windowTarget.addEventListener("unload", cleanup);
+  windowTarget.addEventListener("pagehide", cleanup);
   void start().then((nextController) => {
     if (disposed) nextController.destroy();
     else controller = nextController;

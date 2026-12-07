@@ -107,9 +107,10 @@ export function startPageRuntime({
     const injection = injectButton(document, card, adapter, transport);
     if (injection) injections.add(injection);
   });
-  const MutationObserverConstructor =
-    document.defaultView?.MutationObserver ?? MutationObserver;
-  const removalObserver = new MutationObserverConstructor(() => {
+  let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
+  const pruneDisconnected = () => {
+    cleanupTimer = null;
+    if (!active || injections.size === 0) return;
     for (const injection of injections) {
       const currentKey = adapter.extractCandidate(injection.card)?.url;
       if (
@@ -122,6 +123,12 @@ export function startPageRuntime({
       releaseInjection(adapter, injection);
       injections.delete(injection);
     }
+  };
+  const MutationObserverConstructor =
+    document.defaultView?.MutationObserver ?? MutationObserver;
+  const removalObserver = new MutationObserverConstructor(() => {
+    if (!active || injections.size === 0 || cleanupTimer !== null) return;
+    cleanupTimer = setTimeout(pruneDisconnected, 150);
   });
   removalObserver.observe(document.documentElement, {
     attributes: true,
@@ -134,6 +141,10 @@ export function startPageRuntime({
     if (!active) return;
 
     active = false;
+    if (cleanupTimer !== null) {
+      clearTimeout(cleanupTimer);
+      cleanupTimer = null;
+    }
     stopObserving();
     removalObserver.disconnect();
 

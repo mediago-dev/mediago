@@ -8,7 +8,6 @@
     "dev": "vite",
     "build": "vite build",
     "pack": "tsx ../tooling/src/extension/pack.ts",
-    "verify:build-artifacts": "node ../tooling/src/extension/verify-build-artifacts.ts",
     "lint": "oxlint .",
     "type:check": "tsc --noEmit"
   },
@@ -16,7 +15,6 @@
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource-variable/source-serif-4": "^5.3.0",
     "@mediago/browser-extension": "workspace:*",
     "@mediago/common": "workspace:*",
     "class-variance-authority": "^0.7.1",

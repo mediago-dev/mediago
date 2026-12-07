@@ -123,6 +123,7 @@ export type ExtensionMessage =
   | { type: "CLEAR_SOURCES"; tabId: number }
   | { type: "ADD_CURRENT_PAGE_TO_POPUP" }
   | { type: "ADD_PAGE_CANDIDATE_TO_POPUP"; candidate: PageCandidate }
+  | { type: "GET_PAGE_ACTION_CONFIG" }
   | { type: "IMPORT_SOURCES"; sources: DetectedSource[] }
   | { type: "GET_SETTINGS" }
   | { type: "SAVE_SETTINGS"; settings: ExtensionSettings }
@@ -157,9 +158,15 @@ export type PageActionResult =
       error: PageActionErrorCode;
     };
 
+export interface PageActionConfig {
+  language: ExtensionLanguage;
+  pageQuickActionEnabled: boolean;
+}
+
 export type ExtensionResponse =
   | { type: "SOURCES"; sources: DetectedSource[] }
   | { type: "SETTINGS"; settings: ExtensionSettings }
+  | { type: "PAGE_ACTION_CONFIG"; config: PageActionConfig }
   | { type: "STATUS"; status: ServerStatus }
   | {
       type: "IMPORT_RESULT";

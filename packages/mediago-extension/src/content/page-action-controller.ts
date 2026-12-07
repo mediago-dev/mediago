@@ -39,10 +39,17 @@ export interface PageActionController {
   destroy(): void;
 }
 
-function asSettings(value: unknown): Partial<ExtensionSettings> {
-  return value && typeof value === "object"
-    ? (value as Partial<ExtensionSettings>)
-    : {};
+function pickPageActionSettings(
+  value: unknown,
+): Partial<Pick<ExtensionSettings, "language" | "pageQuickActionEnabled">> {
+  if (!value || typeof value !== "object") return {};
+  const record = value as Partial<ExtensionSettings>;
+  return {
+    ...(record.language !== undefined ? { language: record.language } : {}),
+    ...(typeof record.pageQuickActionEnabled === "boolean"
+      ? { pageQuickActionEnabled: record.pageQuickActionEnabled }
+      : {}),
+  };
 }
 
 function findAdapter(url: string): PageAdapter | null {
@@ -58,8 +65,13 @@ function defaultPorts(): PageActionControllerPorts {
     document,
     currentUrl: () => window.location.href,
     async loadStoredSettings() {
-      const raw = await chrome.storage.local.get(STORAGE_KEY_SETTINGS);
-      return asSettings(raw[STORAGE_KEY_SETTINGS]);
+      const response = (await chrome.runtime.sendMessage({
+        type: "GET_PAGE_ACTION_CONFIG",
+      })) as ExtensionResponse | undefined;
+      if (response?.type === "PAGE_ACTION_CONFIG") {
+        return response.config;
+      }
+      return {};
     },
     iconUrl: chrome.runtime.getURL("public/icons/mediago-16.png"),
     sendMessage: (message) => chrome.runtime.sendMessage(message),
@@ -161,7 +173,7 @@ export async function createPageActionController(
     settingsRevision += 1;
     latestChangedSettings = {
       ...DEFAULT_SETTINGS,
-      ...asSettings(change.newValue),
+      ...pickPageActionSettings(change.newValue),
     };
     if (!settings) return;
     settings = latestChangedSettings;
