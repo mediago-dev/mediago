@@ -15,7 +15,6 @@ release
 go.work.sum
 apps/core/bin/
 apps/electron/bin/
-apps/main/bin/
 .deps/
 
 tmp/
@@ -26,6 +25,9 @@ docs/.vitepress/private/
 
 .codex-previews
 design-qa.md
+design-qa-*.md
+playwright-report/
+test-results/
 *.tsbuildinfo
 .superpowers
 .pnpm-store/
