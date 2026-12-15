@@ -56,7 +56,7 @@ ENV NODE_ENV=production
 RUN pnpm exec turbo run build:server build:player -F @mediago/ui
 
 # ===== Stage 3: Go Builder =====
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS go-builder
 
 ARG TARGETOS
 ARG TARGETARCH
